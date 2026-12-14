@@ -1,11 +1,12 @@
+import { randomBytes } from "node:crypto";
 import {
-  ChangeProposalSchema,
   eq,
-  OUTPUT_SCHEMAS,
   choosePlacement,
   claimVsEvidenceGate,
-  extractJsonBlock,
-  finishOperation,
+  fingerprintSecrets,
+  leakGate,
+  redact,
+  REDACTED,
   route,
   schema,
   HEARTBEAT_SECONDS,
@@ -13,13 +14,9 @@ import {
   claimRun,
   committedForRunUsd,
   committedTodayUsd,
-  isRuntimeFailure,
   pauseRun,
   runHistory,
-  RuntimeFailure,
-  startOperation,
   updateRun,
-  type AgentRunResult,
   type AgentRuntime,
   type ChangeProposal,
   type Config,
@@ -30,13 +27,14 @@ import {
   type PlacementPolicy,
   type RuntimeKind,
 } from "@hephaestus/core";
+import { runOperation } from "../operation.js";
 import { LABELS, type GitHubAdapter, type Issue } from "../github.js";
 
 export interface HelloDeps {
   db: Db;
   github: GitHubAdapter;
   runtimes: Partial<Record<RuntimeKind, AgentRuntime>>;
-  persona: Persona;
+  persona: Persona & { output: "change_proposal" };
   policy: PlacementPolicy;
   config: Config;
   log: (msg: string, extra?: Record<string, unknown>) => void;
@@ -63,8 +61,16 @@ interface Checkpoint extends Record<string, unknown> {
 
 type ClaimedRun = NonNullable<Awaited<ReturnType<typeof claimRun>>>;
 
-export async function runHello(deps: HelloDeps, job: HelloJob): Promise<void> {
+/**
+ * Email addresses stay: an issue may legitimately ask for a contact address in a file.
+ * Anything that looks like a password, key or token goes.
+ */
+const REDACTION = { emails: false };
+
+export async function runHello(deps: HelloDeps, rawJob: HelloJob): Promise<void> {
   const { db, github, log } = deps;
+  // First thing, so no table, log, prompt, commit or PR below can see a credential.
+  const { job, secrets } = redactJob(rawJob);
   const { repo, issue } = job;
   const storyRef = `github:${repo}#${issue.number}`;
 
@@ -92,7 +98,7 @@ export async function runHello(deps: HelloDeps, job: HelloJob): Promise<void> {
   }, HEARTBEAT_SECONDS * 1000);
   try {
     await github.setLabels(repo, issue.number, [LABELS.inProgress]);
-    await drive(deps, job, run, storyRef);
+    await drive(deps, job, run, storyRef, secrets);
   } catch (err) {
     if (err instanceof ClaimLostError) {
       log("run taken over by another worker", { storyRef, runId: run.id });
@@ -104,13 +110,22 @@ export async function runHello(deps: HelloDeps, job: HelloJob): Promise<void> {
   }
 }
 
-async function drive(deps: HelloDeps, job: HelloJob, run: ClaimedRun, storyRef: string): Promise<void> {
+async function drive(
+  deps: HelloDeps,
+  job: HelloJob,
+  run: ClaimedRun,
+  storyRef: string,
+  issueSecrets: string[],
+): Promise<void> {
   const { db, github, persona, config, log } = deps;
   const { repo, issue } = job;
   const checkpoint = run.checkpoint as Checkpoint;
   if (checkpoint.accepted) return publish(deps, job, run, checkpoint.accepted);
 
-  const ctx = await github.repoContext(repo);
+  const rawCtx = await github.repoContext(repo);
+  const readme = redact(rawCtx.readme, REDACTION);
+  const ctx = { ...rawCtx, readme: readme.text };
+  const checkSecrets = secretGate([...issueSecrets, ...readme.secrets]);
 
   for (;;) {
     await updateRun(db, run); // still ours?
@@ -177,70 +192,25 @@ async function drive(deps: HelloDeps, job: HelloJob, run: ClaimedRun, storyRef: 
     const runtime = deps.runtimes[placement.runtime];
     if (!runtime) throw new Error(`runtime ${placement.runtime} is not configured`);
 
-    const attempt = history.attempts + 1;
-    const startedAt = new Date();
-    const operationId = await startOperation(db, {
-      workflowRunId: run.id,
-      storyRef,
-      repo,
-      persona: persona.name,
-      category: persona.category,
-      description: `hello: propose change for #${issue.number} "${issue.title.slice(0, 80)}"`,
-      model: decision.model,
-      tier: decision.tier,
-      runtime: placement.runtime,
-      attempt,
-      escalationLevel: decision.escalationLevel,
-      parentOperationId: history.lastOperationId,
-      budgetUsd: persona.budgetUsd.toFixed(6),
+    const outcome = await runOperation(deps, {
+      persona,
+      runtime,
+      route: decision,
+      input: buildPrompt(issue, ctx, history.feedback),
+      ledger: {
+        workflowRunId: run.id,
+        storyRef,
+        repo,
+        description: `hello: propose change for #${issue.number} "${issue.title.slice(0, 80)}"`,
+        attempt: history.attempts + 1,
+        parentOperationId: history.lastOperationId,
+      },
+      leakCheck: checkSecrets,
+      gate: (proposal) => claimVsEvidenceGate(proposal, { protectedPaths: [".github"] }),
     });
-    log("operation started", { operationId, model: decision.model, runtime: placement.runtime, attempt });
+    if (outcome.kind !== "passed") continue;
 
-    const crashed = async (error: string, partial?: Partial<AgentRunResult>) => {
-      await finishOperation(db, { id: operationId, model: decision.model, startedAt, result: partial, status: "failed_error", error });
-      log("operation crashed", { operationId, error, costKnown: partial?.usage !== undefined });
-    };
-
-    let result: AgentRunResult;
-    try {
-      result = await runtime.run({
-        operationId,
-        persona: persona.name,
-        model: decision.model,
-        systemPrompt: persona.system,
-        prompt: buildPrompt(issue, ctx, history.feedback),
-        maxTurns: persona.maxTurns,
-        budgetUsd: persona.budgetUsd,
-        allowedTools: persona.tools,
-        timeoutMs: persona.timeoutSeconds * 1000,
-      });
-    } catch (err) {
-      await crashed(String(err), err instanceof RuntimeFailure ? err.partial : undefined);
-      continue;
-    }
-    if (isRuntimeFailure(result.stopReason)) {
-      await crashed(`runtime stopped: ${result.stopReason}`, result);
-      continue;
-    }
-
-    // Gate: structured output parses, then claims match evidence.
-    const verdict = evaluate(persona, result);
-    await finishOperation(db, {
-      id: operationId,
-      model: decision.model,
-      startedAt,
-      result,
-      verdict,
-      status: verdict.passed ? "succeeded" : "failed_gate",
-    });
-    log("operation finished", { operationId, passed: verdict.passed, findings: verdict.findings });
-    if (!verdict.passed) continue;
-
-    const accepted = {
-      operationId,
-      model: decision.model,
-      proposal: ChangeProposalSchema.parse(extractJsonBlock(result.finalText)),
-    };
+    const accepted = { operationId: outcome.operationId, model: decision.model, proposal: outcome.value };
     checkpoint.accepted = accepted;
     await updateRun(db, run, { stage: "publish", checkpoint });
     return publish(deps, job, run, accepted);
@@ -398,18 +368,29 @@ async function commentBestEffort({ github, log }: HelloDeps, { repo, issue }: He
     .catch((err) => log("could not comment", { repo, issue: issue.number, err: String(err) }));
 }
 
-function evaluate(persona: Persona, result: AgentRunResult): GateVerdict {
-  const schemaForPersona = OUTPUT_SCHEMAS[persona.output as keyof typeof OUTPUT_SCHEMAS];
-  if (!schemaForPersona) return { gate: "G0-schema", passed: false, findings: [`unknown output schema ${persona.output}`] };
-  const raw = extractJsonBlock(result.finalText);
-  if (raw === null) {
-    return { gate: "G0-schema", passed: false, findings: [`no parseable json block in final message (stop: ${result.stopReason})`] };
-  }
-  const parsed = schemaForPersona.safeParse(raw);
-  if (!parsed.success) {
-    return { gate: "G0-schema", passed: false, findings: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) };
-  }
-  return claimVsEvidenceGate(parsed.data, { protectedPaths: [".github"] });
+function redactJob(job: HelloJob): { job: HelloJob; secrets: string[] } {
+  const title = redact(job.issue.title, REDACTION);
+  const body = redact(job.issue.body, REDACTION);
+  return {
+    job: { ...job, issue: { ...job.issue, title: title.text, body: body.text } },
+    secrets: [...title.secrets, ...body.secrets],
+  };
+}
+
+/** Output must not repeat a removed secret, nor write the placeholder into a file in its place. */
+function secretGate(secrets: string[]): (output: string) => GateVerdict {
+  const key = randomBytes(32); // only needed for this run; nothing here is stored
+  const fingerprints = fingerprintSecrets(secrets, key);
+  return (output) => {
+    if (secrets.length && output.includes(REDACTED)) {
+      return {
+        gate: "secret-leak",
+        passed: false,
+        findings: [`output contains the placeholder ${REDACTED}; leave files with redacted content unchanged`],
+      };
+    }
+    return leakGate(output, fingerprints, key);
+  };
 }
 
 async function placeOperation(deps: HelloDeps, repo: string) {

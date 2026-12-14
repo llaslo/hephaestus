@@ -13,10 +13,11 @@ Agentic software factory: turns business requirements into PRDs and user stories
         │  polled every 60s (webhooks can't reach localhost)
         ▼
  apps/worker ── Model Router (Haiku → Sonnet → Opus; Fable only by human approval)
-        │     ── Placement (managed | local | self-hosted | actions)
+        │     ── Placement (managed | local | messages | self-hosted | actions)
         ▼
  AgentRuntime ── Managed Agents session (Anthropic cloud)    ← default
-              └─ Local Docker container (Claude Agent SDK)    ← opt-in
+              ├─ Local Docker container (Claude Agent SDK)    ← opt-in
+              └─ Messages API, one request                    ← personas without tools
         │
         ▼
  Gates (schema, claim-vs-evidence) ──fail──► retry with findings / escalate / Decision Request
@@ -31,10 +32,11 @@ Agentic software factory: turns business requirements into PRDs and user stories
 | Path | What it is |
 | --- | --- |
 | `packages/core` | Ledger schema (Drizzle + PostgreSQL), pricing and cost calculation, Model Router, placement policy, gates, persona loader |
-| `apps/worker` | pg-boss worker: GitHub polling, hello flow, Managed Agents and local Docker runtimes |
+| `apps/worker` | pg-boss worker: GitHub polling, hello flow, Managed Agents, local Docker and Messages API runtimes |
 | `apps/web` | Next.js operations ledger UI on `localhost:3000` |
 | `packages/runner` | Agent SDK runner used inside the local container (and later on GitHub Actions runners) |
-| `factory/agents/*.yaml` | Persona definitions: model tier, tools, budget, system prompt, output schema |
+| `factory/agents/*.yaml` | Persona definitions: model tier, tools, budget, prompt, output kind |
+| `factory/agents/prompts/*.md` | Evaluated prompts, one file per version. Never edit one in place: add a version and run its evals |
 
 ## Prerequisites
 
@@ -58,6 +60,15 @@ pnpm dev                            # worker + web on http://localhost:3000
 ```
 
 Then, in the sandbox repo, open an issue such as *"Add a HELLO.md that greets contributors"* and label it `factory:approved`. Within a minute the worker picks it up, labels it `factory:in-progress`, and either opens a draft PR or labels it `factory:blocked` with a comment explaining why.
+
+### Run one agent by hand
+
+The story agents (`triage`, `story-writer`, `story-reviewer`) are not part of a workflow yet. To try one, which costs about a cent and writes a ledger row:
+
+```bash
+pnpm --filter @hephaestus/worker agent triage request="Customers should be able to cancel an order before it ships."
+pnpm --filter @hephaestus/worker agent story-writer request=@/path/to/request.txt findings=
+```
 
 ## Phase 0 exit checks
 

@@ -6,7 +6,7 @@ import { ManagedAgentsRuntime } from "../src/runtimes/managed.js";
 
 const task: AgentTask = {
   operationId: "op", persona: "p", model: "m", systemPrompt: "s", prompt: "x",
-  maxTurns: 1, budgetUsd: 0.25, allowedTools: [], timeoutMs: 50,
+  maxTurns: 1, budgetUsd: 0.25, allowedTools: [], maxOutputTokens: 100, timeoutMs: 50,
 };
 const usage = { input_tokens: 10, output_tokens: 5, list_cost: { amount: "3" } };
 

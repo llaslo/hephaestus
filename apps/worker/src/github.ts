@@ -16,6 +16,26 @@ export const LABELS = {
   blocked: "factory:blocked",
 } as const;
 
+interface ApiIssue {
+  number: number;
+  title: string;
+  body?: string | null;
+  labels: (string | { name?: string | null })[];
+  html_url: string;
+}
+
+function toIssue(i: ApiIssue): Issue {
+  return {
+    number: i.number,
+    title: i.title,
+    body: i.body ?? "",
+    labels: i.labels.map((l) => (typeof l === "string" ? l : (l.name ?? ""))).filter(Boolean),
+    htmlUrl: i.html_url,
+  };
+}
+
+const isWaiting = (i: Issue) => !i.labels.some((l) => l === LABELS.done || l === LABELS.blocked);
+
 /**
  * Everything that writes to GitHub goes through here, with short-lived App installation
  * tokens. Agents never receive GitHub credentials.
@@ -54,14 +74,16 @@ export class GitHubAdapter {
     const { data } = await gh.rest.issues.listForRepo({ owner, repo, state: "open", labels: approvedLabel, per_page: 50 });
     return data
       .filter((i) => !i.pull_request)
-      .map((i) => ({
-        number: i.number,
-        title: i.title,
-        body: i.body ?? "",
-        labels: i.labels.map((l) => (typeof l === "string" ? l : (l.name ?? ""))).filter(Boolean),
-        htmlUrl: i.html_url,
-      }))
-      .filter((i) => !i.labels.some((l) => l === LABELS.done || l === LABELS.blocked));
+      .map(toIssue)
+      .filter(isWaiting);
+  }
+
+  /** The issue as it is now, or null if it is closed or no longer waiting for the factory. */
+  async approvedIssue(repoFull: string, number: number, approvedLabel: string): Promise<Issue | null> {
+    const { gh, owner, repo } = await this.client(repoFull);
+    const { data } = await gh.rest.issues.get({ owner, repo, issue_number: number });
+    const issue = toIssue(data);
+    return data.state === "open" && issue.labels.includes(approvedLabel) && isWaiting(issue) ? issue : null;
   }
 
   /** Small, read-only context for Phase 0 prompts: README and the top-level file list. */

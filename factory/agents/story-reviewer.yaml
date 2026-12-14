@@ -1,0 +1,13 @@
+# Looks for real defects in a story, compared with the request it was written from.
+# The prompt is the evaluated certification text, unchanged. Any edit is a new version: add a
+# file, raise `version`, and run the evals again before switching.
+name: story-reviewer
+version: 2
+category: requirements
+defaultTier: sonnet
+runtime: messages
+maxTurns: 1
+budgetUsd: 0.20
+timeoutSeconds: 300
+prompt: prompts/story-reviewer.v2.md
+output: story_review

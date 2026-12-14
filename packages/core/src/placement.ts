@@ -1,4 +1,4 @@
-export const RUNTIMES = ["managed", "managed_self_hosted", "local", "actions"] as const;
+export const RUNTIMES = ["managed", "managed_self_hosted", "local", "actions", "messages"] as const;
 export type RuntimeKind = (typeof RUNTIMES)[number];
 
 export interface PlacementPolicy {
@@ -45,6 +45,8 @@ export function unplaceablePinnedRepos(
  * First match wins: operation override, persona, repo, global default.
  * Pinned repos are the exception: their code only ever runs locally or in a
  * self-hosted sandbox, whatever the persona or default says.
+ * The messages runtime is allowed for them when chosen for the operation or persona: it has no
+ * sandbox and runs no code, and sends Anthropic nothing the local runtime would not.
  * A runtime that is not configured is never placed on; the operation waits and says why.
  */
 export function choosePlacement(policy: PlacementPolicy, input: PlacementInput, runner: RunnerState): Placement {
@@ -56,6 +58,9 @@ export function choosePlacement(policy: PlacementPolicy, input: PlacementInput, 
 }
 
 function applyPolicy(policy: PlacementPolicy, input: PlacementInput, runner: RunnerState): Placement {
+  if ((input.override ?? policy.byPersona[input.persona]) === "messages") {
+    return { kind: "place", runtime: "messages", reason: input.override ? "operation override" : `persona ${input.persona}` };
+  }
   if (policy.pinnedRepos.includes(input.repo)) {
     const pinned: RuntimeKind =
       input.override && STAYS_LOCAL.includes(input.override)
