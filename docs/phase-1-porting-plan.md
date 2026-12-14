@@ -76,7 +76,7 @@ Also close the Phase 0 exit check: one operation's ledger cost matches the Anthr
 | `agents/adversarial-review/prompts/v2.md` | `factory/agents/story-reviewer.yaml` + prompt file | Category `requirements`. Kept separate from the new Requirements Auditor, which reviews PRDs |
 | `factory/checks/contracts.mjs` (triage, review) | `packages/core/src/schemas.ts` | Zod schemas, including the cross-field rules (for example, `split` needs two or more features) |
 | `factory/checks/story.mjs` | `packages/core/src/gates/story.ts` | Return `GateVerdict`; check the role too (see "Do not copy as is") |
-| `factory/checks/secrets.mjs`, `leakCheck` in `run.mjs` | `packages/core/src/gates/secrets.ts` | Also apply to issue text in the hello flow |
+| `factory/checks/secrets.mjs`, `leakCheck` in `run.mjs` | `packages/core/src/gates/secrets.ts` | Also apply to issue text in the hello flow, where email addresses are kept because a change may need them |
 | `factory/run.mjs` (routing, loops) | `apps/worker/src/flows/refine.ts` | Checkpoints in `workflow_runs`, not files |
 | `factory/decision.mjs`, resume in `run.mjs` | `packages/core/src/decisions.ts` + worker resume job | Uses `decision_requests` |
 | `DECIDE` text and `writeReview` in `run.mjs` | Decision Inbox page in `apps/web` | Keep the wording: why it stopped, what to decide, what approving means |
