@@ -72,7 +72,7 @@ export default async function LedgerPage() {
                 <td className="num">{int(o.outputTokens)}</td>
                 <td className="num">{int(o.cacheReadTokens)}</td>
                 <td className="num">{o.durationMs == null ? "—" : `${(o.durationMs / 1000).toFixed(1)}s`}</td>
-                <td className="num">{usd(Number(o.costUsd))}</td>
+                <td className="num">{o.costSource === "unknown" ? "unknown" : usd(Number(o.costUsd))}</td>
                 <td className="muted">
                   {o.costSource ?? "—"}
                   {o.computedCostUsd && o.costSource === "provider" ? ` (calc ${usd(Number(o.computedCostUsd))})` : ""}

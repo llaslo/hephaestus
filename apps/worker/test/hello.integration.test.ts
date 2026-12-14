@@ -75,7 +75,7 @@ const persona: Persona = {
   output: "change_proposal",
 };
 
-const config = { HEPH_DAILY_BUDGET_USD: 1000, HEPH_MAX_LOCAL_WAIT_SECONDS: 0 } as Config;
+const config = { HEPH_DAILY_BUDGET_USD: 1_000_000, HEPH_RUN_BUDGET_USD: 100, HEPH_MAX_LOCAL_WAIT_SECONDS: 0 } as Config;
 const good =
   'ok\n```json\n{"summary":"Added greeting","files":[{"path":"HELLO.md","content":"hi"}],"claims":{"filesChanged":["HELLO.md"]}}\n```';
 const lying =

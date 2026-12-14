@@ -30,6 +30,29 @@ export interface AgentRunResult {
   stopReason: string;
 }
 
+/**
+ * The runtime failed to run the task: it crashed, timed out or lost contact. Says nothing about
+ * whether the model could do the work, so it must never count toward model escalation.
+ * `partial.usage` is set only when the tokens spent before the failure are known.
+ */
+export class RuntimeFailure extends Error {
+  override readonly name = "RuntimeFailure";
+  constructor(
+    message: string,
+    readonly partial: Partial<AgentRunResult> = {},
+  ) {
+    super(message);
+  }
+}
+
+/** Stop reasons that mean the runtime failed, as opposed to the model finishing with a bad answer. */
+export function isRuntimeFailure(stopReason: string): boolean {
+  return (
+    ["timeout", "terminated", "unknown", "error_during_execution"].includes(stopReason) ||
+    stopReason.startsWith("error:")
+  );
+}
+
 export interface AgentRuntime {
   readonly kind: RuntimeKind;
   /** Is this runtime able to take work right now? */

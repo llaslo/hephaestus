@@ -3,9 +3,11 @@ import {
   tokenCostUsd,
   centsStringToUsd,
   priceAt,
+  refineProviderCostUsd,
   sessionRuntimeCostUsd,
   route,
   choosePlacement,
+  unplaceablePinnedRepos,
   claimVsEvidenceGate,
   extractJsonBlock,
   ChangeProposalSchema,
@@ -34,6 +36,13 @@ describe("pricing", () => {
 
   it("converts Managed Agents cents strings", () => {
     expect(centsStringToUsd("187")).toBe(1.87);
+  });
+
+  it("fills in the fraction of a whole-cent provider cost, within one cent", () => {
+    expect(refineProviderCostUsd(0, 0.000768)).toBe(0.000768); // rounded down to nothing
+    expect(refineProviderCostUsd(0.03, 0.034)).toBe(0.034);
+    expect(refineProviderCostUsd(0.03, 0.02)).toBe(0.03); // never below the provider
+    expect(refineProviderCostUsd(0.03, 0.15)).toBe(0.04); // our figure is far off: cap it
   });
 
   it("charges $0.08 per session-hour", () => {
@@ -77,8 +86,9 @@ describe("placement", () => {
     byRepo: { "acme/secret": "local" },
     pinnedRepos: ["acme/secret"],
   };
-  const up = { localAvailable: true, waitedSeconds: 0, maxLocalWaitSeconds: 300 };
-  const down = { localAvailable: false, waitedSeconds: 0, maxLocalWaitSeconds: 300 };
+  const configured = ["managed", "managed_self_hosted", "local", "actions"] as const;
+  const up = { configured, localAvailable: true, waitedSeconds: 0, maxLocalWaitSeconds: 300 };
+  const down = { configured, localAvailable: false, waitedSeconds: 0, maxLocalWaitSeconds: 300 };
 
   it("follows override > persona > repo > default", () => {
     expect(choosePlacement(policy, { persona: "Architect", repo: "a/b" }, up)).toMatchObject({ runtime: "managed" });
@@ -100,6 +110,26 @@ describe("placement", () => {
     expect(
       choosePlacement(policy, { persona: "Architect", repo: "acme/secret", override: "managed" }, { ...down, waitedSeconds: 9999 }),
     ).toMatchObject({ kind: "wait" });
+  });
+});
+
+describe("placement with missing runtimes", () => {
+  const policy: PlacementPolicy = { defaultRuntime: "managed", byPersona: {}, byRepo: {}, pinnedRepos: ["acme/secret"] };
+  const state = { localAvailable: true, waitedSeconds: 0, maxLocalWaitSeconds: 300 };
+  const pinned = { persona: "hello", repo: "acme/secret" };
+
+  it("runs a pinned repo locally when there is no self-hosted sandbox", () => {
+    expect(choosePlacement(policy, pinned, { ...state, configured: ["managed", "local"] })).toMatchObject({ runtime: "local" });
+  });
+
+  it("waits, never falls back to the cloud, when no allowed runtime exists", () => {
+    expect(choosePlacement(policy, pinned, { ...state, configured: ["managed"] })).toMatchObject({ kind: "wait" });
+    expect(unplaceablePinnedRepos(policy, ["acme/secret", "a/b"], ["managed"])).toEqual(["acme/secret"]);
+    expect(unplaceablePinnedRepos(policy, ["acme/secret", "a/b"], ["managed", "local"])).toEqual([]);
+  });
+
+  it("waits when the chosen runtime is not configured", () => {
+    expect(choosePlacement(policy, { persona: "hello", repo: "a/b" }, { ...state, configured: ["local"] })).toMatchObject({ kind: "wait" });
   });
 });
 

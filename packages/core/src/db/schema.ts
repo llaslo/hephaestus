@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   pgTable,
   pgEnum,
@@ -72,16 +73,25 @@ export const stories = pgTable(
 );
 
 /** One attempt to take a story through the workflow. */
-export const workflowRuns = pgTable("workflow_runs", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  storyId: uuid("story_id").notNull().references(() => stories.id),
-  workflow: text("workflow").notNull(), // e.g. "hello"
-  stage: text("stage").notNull(),
-  status: runStatusEnum("status").notNull().default("queued"),
-  checkpoint: jsonb("checkpoint").$type<Record<string, unknown>>().notNull().default({}),
-  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
-  endedAt: timestamp("ended_at", { withTimezone: true }),
-});
+export const workflowRuns = pgTable(
+  "workflow_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storyId: uuid("story_id").notNull().references(() => stories.id),
+    workflow: text("workflow").notNull(), // e.g. "hello"
+    stage: text("stage").notNull(),
+    status: runStatusEnum("status").notNull().default("queued"),
+    checkpoint: jsonb("checkpoint").$type<Record<string, unknown>>().notNull().default({}),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    /** Token of the worker that owns a running row. A worker that loses it must stop. */
+    claimId: uuid("claim_id"),
+    /** Refreshed while a worker owns the run; a running row with an old heartbeat is abandoned. */
+    heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
+  },
+  // The database, not a label or a queue, guarantees one live run per story and workflow.
+  (t) => [uniqueIndex("workflow_runs_one_running_uq").on(t.storyId, t.workflow).where(sql`status = 'running'`)],
+);
 
 /** Effective-dated price list, USD per million tokens. */
 export const modelPricing = pgTable(
@@ -134,7 +144,9 @@ export const operations = pgTable(
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
     /** Our own computation from tokens x pricing, kept for cross-checking. */
     computedCostUsd: numeric("computed_cost_usd", { precision: 12, scale: 6 }),
-    costSource: text("cost_source"), // "provider" | "computed"
+    costSource: text("cost_source"), // "provider" | "computed" (including a provider figure refined below a cent) | "unknown" (usage was lost; cost_usd is 0)
+    /** The most this operation was allowed to spend. Counts against budgets while its cost is unknown. */
+    budgetUsd: numeric("budget_usd", { precision: 12, scale: 6 }),
     pricingId: uuid("pricing_id").references(() => modelPricing.id),
     status: operationStatusEnum("status").notNull().default("running"),
     gate: text("gate"),

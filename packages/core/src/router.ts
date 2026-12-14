@@ -37,7 +37,7 @@ export const MAX_AUTO_TIER: Tier = "opus";
 
 export interface RouteInput {
   category: OperationCategory;
-  /** 1-based attempt number for this operation. */
+  /** 1 + the number of GATE failures so far. Runtime crashes do not count: a bigger model does not fix them. */
   attempt: number;
   /** Optional per-persona override of the default tier. */
   defaultTierOverride?: Tier;

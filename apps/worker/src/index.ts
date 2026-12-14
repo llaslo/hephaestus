@@ -7,6 +7,8 @@ import {
   createDb,
   loadConfig,
   loadPersonas,
+  reapStaleRuns,
+  unplaceablePinnedRepos,
   type AgentRuntime,
   type PlacementPolicy,
   type RuntimeKind,
@@ -21,6 +23,9 @@ loadEnv({ path: join(root, ".env.local") });
 
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ t: new Date().toISOString(), msg, ...extra }));
+
+const POLL_QUEUE = "poll-github";
+const HELLO_QUEUE = "hello-run";
 
 async function main() {
   const config = loadConfig();
@@ -56,20 +61,37 @@ async function main() {
     pinnedRepos: config.HEPH_PINNED_REPOS,
   };
 
+  // Fail at startup, not halfway through an issue.
+  const stranded = unplaceablePinnedRepos(policy, config.HEPH_REPOS, Object.keys(runtimes) as RuntimeKind[]);
+  if (stranded.length) {
+    throw new Error(
+      `HEPH_PINNED_REPOS: no configured runtime may run ${stranded.join(", ")}. Set LOCAL_RUNNER_SLOTS above 0, or unpin.`,
+    );
+  }
+  if (hello.budgetUsd > config.HEPH_RUN_BUDGET_USD) {
+    throw new Error(`HEPH_RUN_BUDGET_USD must be at least ${hello.budgetUsd}, the budget of one ${hello.name} operation.`);
+  }
+
   const boss = new PgBoss(config.DATABASE_URL);
   boss.on("error", (err) => log("pg-boss error", { err: String(err) }));
   await boss.start();
-  await boss.createQueue("poll");
-  await boss.createQueue("hello");
+  // "exclusive" is what makes singletonKey mean "one queued or active job per key"; the default
+  // policy ignores it. createQueue cannot change an existing queue, hence the new names.
+  await boss.createQueue(POLL_QUEUE, { policy: "exclusive" });
+  // The heartbeat fails a dead worker's job quickly, so its issue can be queued again.
+  await boss.createQueue(HELLO_QUEUE, { policy: "exclusive", heartbeatSeconds: 60, expireInSeconds: 4 * 3600 });
 
   // Polling: GitHub cannot deliver webhooks to localhost.
-  await boss.work("poll", async () => {
+  await boss.work(POLL_QUEUE, async () => {
+    const reaped = await reapStaleRuns(db);
+    if (reaped.length) log("recovered abandoned runs", { runs: reaped });
     for (const repo of config.HEPH_REPOS) {
       try {
+        const seenAt = new Date().toISOString();
         const issues = await github.approvedIssues(repo, config.HEPH_APPROVED_LABEL);
         for (const issue of issues) {
           // singletonKey: never two runs for the same issue at once.
-          await boss.send("hello", { repo, issue } satisfies HelloJob, {
+          await boss.send(HELLO_QUEUE, { repo, issue, seenAt } satisfies HelloJob, {
             singletonKey: `${repo}#${issue.number}`,
             retryLimit: 0,
           });
@@ -81,14 +103,14 @@ async function main() {
     }
   });
 
-  await boss.work<HelloJob>("hello", async (jobs) => {
+  await boss.work<HelloJob>(HELLO_QUEUE, async (jobs) => {
     for (const job of jobs) {
       await runHello({ db, github, runtimes, persona: hello, policy, config, log }, job.data);
     }
   });
 
   // Reconciler tick. pg-boss cron is minute-grained; finer polling uses a timer.
-  const tick = () => boss.send("poll", {}, { singletonKey: "poll" }).catch((e) => log("poll enqueue failed", { e: String(e) }));
+  const tick = () => boss.send(POLL_QUEUE, {}, { singletonKey: "poll" }).catch((e) => log("poll enqueue failed", { e: String(e) }));
   await tick();
   setInterval(tick, config.HEPH_POLL_SECONDS * 1000);
 

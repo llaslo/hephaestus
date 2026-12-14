@@ -21,6 +21,8 @@ export interface RunnerState {
   /** Seconds the operation has already waited for a local slot. */
   waitedSeconds: number;
   maxLocalWaitSeconds: number;
+  /** Runtimes this worker can actually use. */
+  configured: readonly RuntimeKind[];
 }
 
 export type Placement =
@@ -29,23 +31,41 @@ export type Placement =
 
 const STAYS_LOCAL: RuntimeKind[] = ["local", "managed_self_hosted"];
 
+/** Pinned repos that no configured runtime is allowed to run. Checked at startup. */
+export function unplaceablePinnedRepos(
+  policy: PlacementPolicy,
+  repos: readonly string[],
+  configured: readonly RuntimeKind[],
+): string[] {
+  if (STAYS_LOCAL.some((r) => configured.includes(r))) return [];
+  return repos.filter((r) => policy.pinnedRepos.includes(r));
+}
+
 /**
  * First match wins: operation override, persona, repo, global default.
  * Pinned repos are the exception: their code only ever runs locally or in a
  * self-hosted sandbox, whatever the persona or default says.
+ * A runtime that is not configured is never placed on; the operation waits and says why.
  */
-export function choosePlacement(
-  policy: PlacementPolicy,
-  input: PlacementInput,
-  runner: RunnerState,
-): Placement {
+export function choosePlacement(policy: PlacementPolicy, input: PlacementInput, runner: RunnerState): Placement {
+  const placement = applyPolicy(policy, input, runner);
+  if (placement.kind === "place" && !runner.configured.includes(placement.runtime)) {
+    return { kind: "wait", reason: `runtime ${placement.runtime} is not configured (${placement.reason})` };
+  }
+  return placement;
+}
+
+function applyPolicy(policy: PlacementPolicy, input: PlacementInput, runner: RunnerState): Placement {
   if (policy.pinnedRepos.includes(input.repo)) {
     const pinned: RuntimeKind =
       input.override && STAYS_LOCAL.includes(input.override)
         ? input.override
         : policy.byRepo[input.repo] && STAYS_LOCAL.includes(policy.byRepo[input.repo]!)
           ? policy.byRepo[input.repo]!
-          : "managed_self_hosted";
+          : // No explicit choice: prefer the self-hosted sandbox, else the local runner if that is all there is.
+            !runner.configured.includes("managed_self_hosted") && runner.configured.includes("local")
+            ? "local"
+            : "managed_self_hosted";
     if (pinned === "local" && !runner.localAvailable) {
       return { kind: "wait", reason: `repo ${input.repo} is pinned; never falls back to the cloud` };
     }
