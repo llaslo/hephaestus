@@ -19,6 +19,7 @@ export type StartOperation = Pick<
   | "attempt"
   | "escalationLevel"
   | "parentOperationId"
+  | "budgetUsd"
 >;
 
 /** Write the ledger row BEFORE the agent runs, so a crash still leaves a trace. */
@@ -55,7 +56,8 @@ export async function finishOperation(
     id: string;
     model: string;
     startedAt: Date;
-    result?: AgentRunResult;
+    /** Leave `usage` out when it was lost: the cost is then recorded as unknown, not as $0. */
+    result?: Partial<AgentRunResult>;
     verdict?: GateVerdict;
     status: "succeeded" | "failed_gate" | "failed_error" | "cancelled" | "blocked";
     artifacts?: Record<string, unknown>;
@@ -90,7 +92,7 @@ export async function finishOperation(
       cacheWrite1hTokens: usage?.cacheWrite1hTokens ?? 0,
       costUsd: cost.toFixed(6),
       computedCostUsd: computed === null ? null : computed.toFixed(6),
-      costSource: provider !== undefined ? "provider" : computed !== null ? "computed" : null,
+      costSource: provider !== undefined ? "provider" : computed !== null ? "computed" : "unknown",
       pricingId,
       status: args.status,
       gate: args.verdict?.gate ?? null,
@@ -109,6 +111,27 @@ export async function spentTodayUsd(db: Db): Promise<number> {
     .select({ total: sql<string>`coalesce(sum(${operations.costUsd}), 0)` })
     .from(operations)
     .where(gte(operations.startedAt, midnight));
+  return Number(row?.total ?? 0);
+}
+
+/**
+ * Spend to hold against a budget: actual cost, plus the full allowance of any operation that is
+ * still running or whose cost was lost. Budgets must assume the worst; the ledger UI shows actuals.
+ */
+const committedUsd = sql<string>`coalesce(sum(
+  case when ${operations.status} = 'running' or ${operations.costSource} = 'unknown'
+       then greatest(coalesce(${operations.budgetUsd}, 0), ${operations.costUsd})
+       else ${operations.costUsd} end), 0)`;
+
+export async function committedTodayUsd(db: Db): Promise<number> {
+  const midnight = new Date();
+  midnight.setUTCHours(0, 0, 0, 0);
+  const [row] = await db.select({ total: committedUsd }).from(operations).where(gte(operations.startedAt, midnight));
+  return Number(row?.total ?? 0);
+}
+
+export async function committedForRunUsd(db: Db, workflowRunId: string): Promise<number> {
+  const [row] = await db.select({ total: committedUsd }).from(operations).where(eq(operations.workflowRunId, workflowRunId));
   return Number(row?.total ?? 0);
 }
 

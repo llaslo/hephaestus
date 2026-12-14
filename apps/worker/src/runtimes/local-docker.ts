@@ -1,5 +1,8 @@
 import { spawn } from "node:child_process";
-import type { AgentRunResult, AgentRuntime, AgentTask } from "@hephaestus/core";
+import { RuntimeFailure, type AgentRunResult, type AgentRuntime, type AgentTask } from "@hephaestus/core";
+
+/** The runner stops itself at the task timeout and reports why; the outer kill is only a backstop. */
+const KILL_GRACE_MS = 30_000;
 
 /**
  * Local runtime: runs the Claude Agent SDK inside a throwaway Docker container on this machine.
@@ -47,15 +50,22 @@ export class LocalDockerRuntime implements AgentRuntime {
         ...(this.opts.network ? ["--network", this.opts.network] : []),
         this.opts.image,
       ];
-      const stdout = await runWithInput("docker", args, JSON.stringify(task), task.timeoutMs, {
+      const stdout = await runWithInput("docker", args, JSON.stringify(task), task.timeoutMs + KILL_GRACE_MS, {
         ...process.env,
         ANTHROPIC_API_KEY: this.opts.apiKey,
       }).catch(async (err) => {
         await runWithInput("docker", ["rm", "-f", name], "", 30_000).catch(() => undefined);
-        throw err;
+        // The container died without reporting, so whatever it spent is unknown.
+        throw new RuntimeFailure(String(err), { externalId: name });
       });
       const line = stdout.trim().split("\n").at(-1) ?? "";
-      const out = JSON.parse(line) as RunnerOutput;
+      let out: RunnerOutput;
+      try {
+        out = JSON.parse(line) as RunnerOutput;
+      } catch {
+        throw new RuntimeFailure(`runner printed no result: ${line.slice(0, 200)}`, { externalId: name });
+      }
+      if (!out.usage) throw new RuntimeFailure(`runner stopped early: ${out.stopReason}`, { externalId: name });
       return {
         finalText: out.finalText,
         usage: out.usage,
@@ -74,7 +84,8 @@ export interface RunnerOutput {
   finalText: string;
   stopReason: string;
   sdkCostUsd?: number;
-  usage: AgentRunResult["usage"];
+  /** Null when the agent stopped before the SDK reported usage. */
+  usage: AgentRunResult["usage"] | null;
 }
 
 async function dockerReachable(): Promise<boolean> {

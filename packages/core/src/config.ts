@@ -26,6 +26,7 @@ export const ConfigSchema = z.object({
   LOCAL_RUNNER_SLOTS: z.coerce.number().int().nonnegative().default(2),
   LOCAL_RUNNER_IMAGE: z.string().default("hephaestus-runner"),
   HEPH_DAILY_BUDGET_USD: z.coerce.number().positive().default(5),
+  HEPH_RUN_BUDGET_USD: z.coerce.number().positive().default(1),
 });
 export type Config = z.infer<typeof ConfigSchema>;
 

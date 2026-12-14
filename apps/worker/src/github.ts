@@ -44,7 +44,11 @@ export class GitHubAdapter {
     return { gh, owner, repo };
   }
 
-  /** Open issues carrying the approval label and not already being worked. */
+  /**
+   * Open issues carrying the approval label that are not finished or blocked. Issues labelled
+   * in-progress are included on purpose: the database decides whether a run is really alive, so a
+   * label left behind by a crash cannot strand an issue.
+   */
   async approvedIssues(repoFull: string, approvedLabel: string): Promise<Issue[]> {
     const { gh, owner, repo } = await this.client(repoFull);
     const { data } = await gh.rest.issues.listForRepo({ owner, repo, state: "open", labels: approvedLabel, per_page: 50 });
@@ -57,7 +61,7 @@ export class GitHubAdapter {
         labels: i.labels.map((l) => (typeof l === "string" ? l : (l.name ?? ""))).filter(Boolean),
         htmlUrl: i.html_url,
       }))
-      .filter((i) => !i.labels.some((l) => l === LABELS.inProgress || l === LABELS.done || l === LABELS.blocked));
+      .filter((i) => !i.labels.some((l) => l === LABELS.done || l === LABELS.blocked));
   }
 
   /** Small, read-only context for Phase 0 prompts: README and the top-level file list. */

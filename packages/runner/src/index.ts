@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Runs ONE Hephaestus operation with the Claude Agent SDK and prints a single JSON line:
- *   { finalText, stopReason, sdkCostUsd, usage }
+ *   { finalText, stopReason, sdkCostUsd, usage }   (usage is null when it was lost)
  * Input: the AgentTask as JSON on stdin. Used by the local Docker runtime and by the
  * GitHub Actions runtime. Never run this directly on a developer machine outside a container.
  */
@@ -33,6 +33,7 @@ async function main() {
   let finalText = "";
   let stopReason = "unknown";
   let sdkCostUsd = 0;
+  let usageKnown = false;
   const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0 };
 
   try {
@@ -55,6 +56,7 @@ async function main() {
     })) {
       if (message.type === "result") {
         stopReason = message.subtype;
+        usageKnown = true;
         sdkCostUsd = message.total_cost_usd;
         if (message.subtype === "success") finalText = message.result;
         // modelUsage covers every model call (main loop and subagents): use it for accounting.
@@ -73,7 +75,7 @@ async function main() {
     clearTimeout(timer);
   }
 
-  process.stdout.write(`${JSON.stringify({ finalText, stopReason, sdkCostUsd, usage })}\n`);
+  process.stdout.write(`${JSON.stringify({ finalText, stopReason, sdkCostUsd, usage: usageKnown ? usage : null })}\n`);
 }
 
 main().catch((err) => {

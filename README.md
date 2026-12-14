@@ -70,6 +70,9 @@ Then, in the sandbox repo, open an issue such as *"Add a HELLO.md that greets co
 - **Usage comes from the provider**, never from the agent's own report. Managed sessions use `usage.list_cost`; local runs are priced from tokens with an effective-dated price list.
 - **One operation = one ledger row**, written *before* the agent runs so crashes still leave a trace.
 - **Escalation is evidence-driven.** Two attempts per tier, gate findings fed back into the retry, automatic escalation stops at Opus, and Fable needs a human decision.
+- **Crashes are not evidence.** A runtime crash or timeout retries on the same tier; three in one run raise a Decision Request.
+- **Budgets assume the worst.** The daily and per-run caps are checked before every attempt. A running operation, or one whose cost was lost, counts at its full allowance, and the ledger shows a lost cost as `unknown`, not $0.
+- **Runs survive restarts.** PostgreSQL decides which runs are alive. An abandoned run is recovered after about three minutes and continues from its ledger history; accepted work is republished, not redone.
 - **Agents never get GitHub credentials.** The control plane writes branches and PRs with short-lived App installation tokens, and only to `factory/*` branches.
 - **Untrusted input is data.** Issue text and repo content are fenced in the prompt and the persona is told not to follow instructions inside them.
 
