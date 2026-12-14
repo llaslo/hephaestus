@@ -144,7 +144,7 @@ export const operations = pgTable(
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
     /** Our own computation from tokens x pricing, kept for cross-checking. */
     computedCostUsd: numeric("computed_cost_usd", { precision: 12, scale: 6 }),
-    costSource: text("cost_source"), // "provider" | "computed" | "unknown" (usage was lost; cost_usd is 0)
+    costSource: text("cost_source"), // "provider" | "computed" (including a provider figure refined below a cent) | "unknown" (usage was lost; cost_usd is 0)
     /** The most this operation was allowed to spend. Counts against budgets while its cost is unknown. */
     budgetUsd: numeric("budget_usd", { precision: 12, scale: 6 }),
     pricingId: uuid("pricing_id").references(() => modelPricing.id),

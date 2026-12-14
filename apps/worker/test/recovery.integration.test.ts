@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   claimRun,
   ClaimLostError,
+  committedForRunUsd,
   committedTodayUsd,
   createDb,
   desc,
@@ -121,6 +122,21 @@ describe.skipIf(!url)("hello flow recovery (integration)", () => {
       ["failed_error", 0.01, 0],
       ["succeeded", 0.01, 0],
     ]);
+  });
+
+  it("counts an operation the provider rounds down to $0.00 against the run budget", async () => {
+    const cheap = {
+      usage: { inputTokens: 4, outputTokens: 499, cacheReadTokens: 0, cacheWrite5mTokens: 3606, cacheWrite1hTokens: 0 },
+      providerCostUsd: 0,
+      sessionRuntimeMs: 3032,
+    };
+    const t = setup([{ ...cheap, finalText: GOOD }]);
+    await t.go();
+    const [op] = await t.ops();
+    // $0.000701 of tokens plus $0.000067 of session time.
+    expect(op).toMatchObject({ status: "succeeded", costUsd: "0.000768", computedCostUsd: "0.000701", costSource: "computed" });
+    expect(await committedForRunUsd(db, op!.workflowRunId!)).toBeCloseTo(0.000768, 6);
+    expect(t.events.join()).toContain("$0.0008");
   });
 
   it("asks a human after three crashes instead of escalating", async () => {

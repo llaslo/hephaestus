@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import type { Db } from "./db/client.js";
 import { modelPricing, operations, type NewOperation } from "./db/schema.js";
-import { priceAt, tokenCostUsd, type PriceList } from "./pricing.js";
+import { priceAt, refineProviderCostUsd, sessionRuntimeCostUsd, tokenCostUsd, type PriceList } from "./pricing.js";
 import type { AgentRunResult } from "./runtime.js";
 import type { GateVerdict } from "./gates.js";
 
@@ -76,7 +76,12 @@ export async function finishOperation(
     }
   }
   const provider = args.result?.providerCostUsd;
-  const cost = provider ?? computed ?? 0;
+  let cost = provider ?? computed ?? 0;
+  if (provider !== undefined && computed !== null) {
+    // The provider's figure includes session running time, so the comparison must too.
+    const runtimeCost = sessionRuntimeCostUsd((args.result?.sessionRuntimeMs ?? 0) / 1000);
+    cost = refineProviderCostUsd(provider, computed + runtimeCost);
+  }
 
   await db
     .update(operations)
@@ -92,7 +97,7 @@ export async function finishOperation(
       cacheWrite1hTokens: usage?.cacheWrite1hTokens ?? 0,
       costUsd: cost.toFixed(6),
       computedCostUsd: computed === null ? null : computed.toFixed(6),
-      costSource: provider !== undefined ? "provider" : computed !== null ? "computed" : "unknown",
+      costSource: provider !== undefined && cost === provider ? "provider" : computed !== null ? "computed" : "unknown",
       pricingId,
       status: args.status,
       gate: args.verdict?.gate ?? null,
