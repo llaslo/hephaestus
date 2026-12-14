@@ -2,3 +2,11 @@ packages:
   - "evals"
   - "apps/*"
   - "packages/*"
+
+# Patched versions of indirect dependencies whose parents still allow or pin a vulnerable one.
+# Remove a line once `pnpm why` shows the parent no longer needs it.
+overrides:
+  # Via @anthropic-ai/claude-agent-sdk. GHSA-ghv9-86vm-4v8m, GHSA-w3gc-668g-rf8f, GHSA-m6qr-m48x-3xhh
+  "cross-spawn@7": ^7.1.1
+  # Via drizzle-kit, which still uses a discontinued package that asks for 0.18. GHSA-67mh-4wv8-2f99
+  "@esbuild-kit/core-utils>esbuild": ^0.25.0
