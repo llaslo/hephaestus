@@ -42,7 +42,8 @@ export default async function LedgerPage() {
           <thead>
             <tr>
               <th>Started</th>
-              <th>Story</th>
+              <th>Story or request</th>
+              <th>Step</th>
               <th>Persona</th>
               <th>Category</th>
               <th>Model</th>
@@ -61,7 +62,8 @@ export default async function LedgerPage() {
             {ops.map((o) => (
               <tr key={o.id} title={o.description}>
                 <td>{o.startedAt.toISOString().replace("T", " ").slice(0, 19)}</td>
-                <td>{o.storyRef ?? "—"}</td>
+                <td>{o.storyRef?.replace(/^(request:.{8}).*/, "$1") ?? "—"}</td>
+                <td>{o.step ?? "—"}</td>
                 <td>{o.persona}</td>
                 <td>{o.category}</td>
                 <td>{o.model}</td>

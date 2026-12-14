@@ -122,12 +122,12 @@ Test writer and test review prompts, `checkTests`, `checkTestReview`, and their 
 
 ## Data model changes
 
-- New `requests` table: redacted brief, secret hashes, source, target repo, status.
+- New `requests` table: redacted brief, keyed secret fingerprints, source, target repo, status (done in PR 5).
 - New `prds` table (versioned content, hash, status, approver) and `requirements` table (PRD, ID, text), linked to story drafts for traceability.
 - New tables for sign-in users and the allow-list.
 - `workflow_runs`: `story_id` is required today, but a request has no story yet. Make it nullable and add `request_id`, with a check that one is set.
 - `stories`: `number` is required, so store drafts separately (`story_drafts`) until the issue exists.
-- `operations`: add `prompt_version` and `prompt_sha256` (done in PR 3), and `feature_index`.
+- `operations`: add `prompt_version` and `prompt_sha256` (done in PR 3), and `step` (PR 5), which names the feature, agent and draft round, in place of `feature_index`.
 - `decision_requests`: make `story_ref` nullable (a paused request may have no story), and add the decision payload, its hash, and `consumed_at` for single use.
 - `runtime` enum: add `messages` (done in PR 3).
 
@@ -161,6 +161,6 @@ For reference, certification scored 90.0%, 98.3% and 100% across three versions,
 ## Risks
 
 - **Small dataset.** Twenty requests, already used for tuning. Add fresh cases from real requests before trusting the score.
-- **Thin requests.** Certification's one failure in `wf-v2` was a vague split feature that the writer kept embellishing. Expect it again; consider sending it to a human when the draft cap is reached, instead of failing the run.
+- **Thin requests.** Certification's one failure in `wf-v2` was a vague split feature that the writer kept embellishing. Expect it again. Since PR 5, reaching the draft cap sends the request to a human instead of failing the run.
 - **Scope creep.** Phase 1 now spans intake, a PRD editor, sign-in and an inbox. Keep each UI page minimal, and leave hosting and backlog overlap for later.
 - **Untested PRD agents.** They have no baseline or dataset. Write the example briefs and expected results before the prompts.

@@ -24,12 +24,17 @@ export interface OperationRequest<K extends OutputName> {
   route: Extract<RouteDecision, { kind: "run" }>;
   /** Values for the persona's prompt file, or the whole user message for a persona with `system`. */
   input: Record<string, string> | string;
-  ledger: Pick<StartOperation, "workflowRunId" | "storyRef" | "repo" | "description" | "attempt" | "parentOperationId">;
+  ledger: Pick<StartOperation, "workflowRunId" | "storyRef" | "repo" | "description" | "step" | "attempt" | "parentOperationId">;
   outputOptions?: OutputOptions;
   /** Runs before anything else looks at the output. */
   leakCheck: (output: string) => GateVerdict;
   /** Further checks once the output has the right shape. */
   gate?: (value: OutputTypes[K]) => GateVerdict;
+  /**
+   * Saves a passing result in the transaction that closes its ledger row, so paid work is either
+   * fully recorded or not at all.
+   */
+  record?: (tx: Db, op: { operationId: string; model: string }, value: OutputTypes[K]) => Promise<void>;
 }
 
 export type OperationOutcome<T> =
@@ -87,14 +92,30 @@ export async function runOperation<K extends OutputName>(
   if (isRuntimeFailure(result.stopReason)) return crashed(`runtime stopped: ${result.stopReason}`, result);
 
   const { verdict, value } = judge(req, result);
-  await finishOperation(db, {
-    id: operationId,
-    model: route.model,
-    startedAt,
-    result,
-    verdict,
-    status: verdict.passed ? "succeeded" : "failed_gate",
-  });
+  const close = (tx: Db) =>
+    finishOperation(tx, {
+      id: operationId,
+      model: route.model,
+      startedAt,
+      result,
+      verdict,
+      status: verdict.passed ? "succeeded" : "failed_gate",
+    });
+  const { record } = req;
+  if (value === null || !record) {
+    await close(db);
+  } else {
+    try {
+      await db.transaction(async (tx) => {
+        await close(tx as unknown as Db);
+        await record(tx as unknown as Db, { operationId, model: route.model }, value);
+      });
+    } catch (err) {
+      // The result is lost but its cost is known, and must still count.
+      await crashed(`result could not be saved: ${String(err)}`, result);
+      throw err;
+    }
+  }
   log("operation finished", { operationId, passed: verdict.passed, findings: verdict.findings });
   return value === null ? { kind: "failed_gate", operationId, verdict } : { kind: "passed", operationId, value };
 }

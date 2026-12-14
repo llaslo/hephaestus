@@ -8,9 +8,11 @@ import {
   currentPrice,
   loadConfig,
   loadPersonas,
+  openRequests,
   reapStaleRuns,
   unplaceablePinnedRepos,
   type AgentRuntime,
+  type OutputName,
   type Persona,
   type PlacementPolicy,
   type RuntimeKind,
@@ -20,6 +22,7 @@ import { ManagedAgentsRuntime } from "./runtimes/managed.js";
 import { MessagesRuntime } from "./runtimes/messages.js";
 import { LocalDockerRuntime } from "./runtimes/local-docker.js";
 import { runHello, type HelloDeps } from "./flows/hello.js";
+import { runRefine, type RefineDeps } from "./flows/refine.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 loadEnv({ path: join(root, ".env.local") });
@@ -34,9 +37,13 @@ interface QueuedIssue {
 
 const POLL_QUEUE = "poll-github";
 const HELLO_QUEUE = "hello-run";
+const REFINE_QUEUE = "refine-run";
 
-function isHello(persona: Persona | undefined): persona is HelloDeps["persona"] {
-  return persona?.output === "change_proposal";
+/** Find a persona and check it produces what the flow expects. */
+function requirePersona<K extends OutputName>(personas: Map<string, Persona>, name: string, output: K): Persona & { output: K } {
+  const persona = personas.get(name);
+  if (persona?.output !== output) throw new Error(`factory/agents: "${name}" is missing, or its output is not ${output}`);
+  return persona as Persona & { output: K };
 }
 
 async function main() {
@@ -44,8 +51,12 @@ async function main() {
   const db = createDb(config.DATABASE_URL);
   const github = await GitHubAdapter.create(config.GITHUB_APP_ID, config.GITHUB_APP_PRIVATE_KEY_PATH);
   const personas = await loadPersonas(join(root, "factory/agents"));
-  const hello = personas.get("hello");
-  if (!isHello(hello)) throw new Error("factory/agents/hello.yaml is missing, or its output is not change_proposal");
+  const hello = requirePersona(personas, "hello", "change_proposal");
+  const refinePersonas: RefineDeps["personas"] = {
+    triage: requirePersona(personas, "triage", "triage"),
+    writer: requirePersona(personas, "story-writer", "story"),
+    reviewer: requirePersona(personas, "story-reviewer", "story_review"),
+  };
 
   const anthropic = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY });
   const runtimes: Partial<Record<RuntimeKind, AgentRuntime>> = {
@@ -83,8 +94,10 @@ async function main() {
       `HEPH_PINNED_REPOS: no configured runtime may run ${stranded.join(", ")}. Set LOCAL_RUNNER_SLOTS above 0, or unpin.`,
     );
   }
-  if (hello.budgetUsd > config.HEPH_RUN_BUDGET_USD) {
-    throw new Error(`HEPH_RUN_BUDGET_USD must be at least ${hello.budgetUsd}, the budget of one ${hello.name} operation.`);
+  for (const p of [hello, ...Object.values(refinePersonas)]) {
+    if (p.budgetUsd > config.HEPH_RUN_BUDGET_USD) {
+      throw new Error(`HEPH_RUN_BUDGET_USD must be at least ${p.budgetUsd}, the budget of one ${p.name} operation.`);
+    }
   }
 
   const boss = new PgBoss(config.DATABASE_URL);
@@ -95,11 +108,15 @@ async function main() {
   await boss.createQueue(POLL_QUEUE, { policy: "exclusive" });
   // The heartbeat fails a dead worker's job quickly, so its issue can be queued again.
   await boss.createQueue(HELLO_QUEUE, { policy: "exclusive", heartbeatSeconds: 60, expireInSeconds: 4 * 3600 });
+  await boss.createQueue(REFINE_QUEUE, { policy: "exclusive", heartbeatSeconds: 60, expireInSeconds: 4 * 3600 });
 
   // Polling: GitHub cannot deliver webhooks to localhost.
   await boss.work(POLL_QUEUE, async () => {
     const reaped = await reapStaleRuns(db);
     if (reaped.length) log("recovered abandoned runs", { runs: reaped });
+    for (const requestId of await openRequests(db)) {
+      await boss.send(REFINE_QUEUE, { requestId }, { singletonKey: requestId, retryLimit: 0 });
+    }
     for (const repo of config.HEPH_REPOS) {
       try {
         const issues = await github.approvedIssues(repo, config.HEPH_APPROVED_LABEL);
@@ -125,6 +142,12 @@ async function main() {
       const issue = await github.approvedIssue(repo, number, config.HEPH_APPROVED_LABEL);
       if (!issue) continue;
       await runHello({ db, github, runtimes, persona: hello, policy, config, log }, { repo, issue, seenAt });
+    }
+  });
+
+  await boss.work<{ requestId: string }>(REFINE_QUEUE, async (jobs) => {
+    for (const job of jobs) {
+      await runRefine({ db, runtimes, personas: refinePersonas, policy, config, log }, job.data.requestId);
     }
   });
 

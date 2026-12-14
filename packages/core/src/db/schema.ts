@@ -1,4 +1,6 @@
 import { sql } from "drizzle-orm";
+import type { SecretFingerprint } from "../gates/secrets.js";
+import type { StoryReview } from "../schemas.js";
 import {
   pgTable,
   pgEnum,
@@ -9,6 +11,7 @@ import {
   timestamp,
   jsonb,
   boolean,
+  check,
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
@@ -72,12 +75,36 @@ export const stories = pgTable(
   (t) => [uniqueIndex("stories_ref_uq").on(t.ref)],
 );
 
-/** One attempt to take a story through the workflow. */
+/** open: waiting for a worker, or being worked on. The run says which. */
+export const requestStatusEnum = pgEnum("request_status", ["open", "stories_ready", "needs_human"]);
+
+/** Something a person asked for, before it is a story. Credentials are removed before it is stored. */
+export const requests = pgTable(
+  "requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    body: text("body").notNull(),
+    source: text("source").notNull(), // e.g. "cli"
+    /** Where its stories will be published. */
+    repo: text("repo"),
+    status: requestStatusEnum("status").notNull().default("open"),
+    /** Identify the removed credentials without storing them, so no later output can repeat one. */
+    secretFingerprints: jsonb("secret_fingerprints").$type<SecretFingerprint[]>().notNull().default([]),
+    /** Which HEPH_FINGERPRINT_KEY made them. Null when there are none. */
+    secretKeyId: text("secret_key_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("requests_status_idx").on(t.status, t.createdAt)],
+);
+
+/** One attempt to take a story or a request through its workflow. */
 export const workflowRuns = pgTable(
   "workflow_runs",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    storyId: uuid("story_id").notNull().references(() => stories.id),
+    storyId: uuid("story_id").references(() => stories.id),
+    requestId: uuid("request_id").references(() => requests.id),
     workflow: text("workflow").notNull(), // e.g. "hello"
     stage: text("stage").notNull(),
     status: runStatusEnum("status").notNull().default("queued"),
@@ -89,8 +116,12 @@ export const workflowRuns = pgTable(
     /** Refreshed while a worker owns the run; a running row with an old heartbeat is abandoned. */
     heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
   },
-  // The database, not a label or a queue, guarantees one live run per story and workflow.
-  (t) => [uniqueIndex("workflow_runs_one_running_uq").on(t.storyId, t.workflow).where(sql`status = 'running'`)],
+  // The database, not a label or a queue, guarantees one live run per subject and workflow.
+  (t) => [
+    uniqueIndex("workflow_runs_one_running_uq").on(t.storyId, t.workflow).where(sql`status = 'running'`),
+    uniqueIndex("workflow_runs_one_running_request_uq").on(t.requestId, t.workflow).where(sql`status = 'running'`),
+    check("workflow_runs_one_subject", sql`num_nonnulls(${t.storyId}, ${t.requestId}) = 1`),
+  ],
 );
 
 /** Effective-dated price list, USD per million tokens. */
@@ -131,6 +162,8 @@ export const operations = pgTable(
     model: text("model").notNull(),
     tier: tierEnum("tier").notNull(),
     runtime: runtimeEnum("runtime").notNull(),
+    /** Which step of a multi-agent run this was, e.g. "f2-review-1". Retries are counted per step. */
+    step: text("step"),
     attempt: integer("attempt").notNull().default(1),
     escalationLevel: integer("escalation_level").notNull().default(0),
     externalId: text("external_id"), // Managed Agents session id, container id, Actions run id
@@ -164,9 +197,34 @@ export const operations = pgTable(
   ],
 );
 
+/** Every draft of every story a request turned into. A new round is a new row. */
+export const storyDrafts = pgTable(
+  "story_drafts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    requestId: uuid("request_id").notNull().references(() => requests.id),
+    workflowRunId: uuid("workflow_run_id").notNull().references(() => workflowRuns.id),
+    /** Position in the features triage found, from 0. */
+    featureIndex: integer("feature_index").notNull(),
+    round: integer("round").notNull(),
+    role: text("role").notNull(),
+    feature: text("feature").notNull(),
+    body: text("body").notNull(),
+    writerOperationId: uuid("writer_operation_id").notNull().references(() => operations.id),
+    /** Null until the draft has been reviewed. */
+    review: jsonb("review").$type<StoryReview>(),
+    reviewOperationId: uuid("review_operation_id").references(() => operations.id),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("story_drafts_round_uq").on(t.workflowRunId, t.featureIndex, t.round), index("story_drafts_request_idx").on(t.requestId)],
+);
+
 export const decisionRequests = pgTable("decision_requests", {
   id: uuid("id").primaryKey().defaultRandom(),
-  storyRef: text("story_ref").notNull(),
+  /** Null when the question is about a request that has no story yet. */
+  storyRef: text("story_ref"),
+  requestId: uuid("request_id").references(() => requests.id),
   workflowRunId: uuid("workflow_run_id").references(() => workflowRuns.id),
   raisedByOperationId: uuid("raised_by_operation_id").references(() => operations.id),
   type: text("type").notNull(),
@@ -193,4 +251,6 @@ export const budgets = pgTable("budgets", {
 export type Operation = typeof operations.$inferSelect;
 export type NewOperation = typeof operations.$inferInsert;
 export type Story = typeof stories.$inferSelect;
+export type Request = typeof requests.$inferSelect;
+export type StoryDraft = typeof storyDrafts.$inferSelect;
 export type ModelPricing = typeof modelPricing.$inferSelect;

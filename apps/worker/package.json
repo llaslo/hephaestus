@@ -18,6 +18,7 @@
     "start": "tsx src/index.ts",
     "setup:managed": "tsx src/setup-managed.ts",
     "agent": "tsx src/run-agent.ts",
+    "request": "tsx src/request.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests"

@@ -1,0 +1,71 @@
+/**
+ * Submit a request for the worker to turn into stories, or see how one is doing.
+ *   pnpm request "Customers should be able to cancel an order before it ships."
+ *   pnpm request --file brief.txt --repo owner/name
+ *   pnpm request --show <id>
+ */
+import { readFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { config as loadEnv } from "dotenv";
+import { and, createDb, desc, eq, loadConfig, schema, submitRequest, type Db } from "@hephaestus/core";
+
+loadEnv({ path: join(dirname(fileURLToPath(import.meta.url)), "../../../.env.local"), quiet: true });
+
+const { values, positionals } = parseArgs({
+  args: process.argv.slice(2).filter((a) => a !== "--"),
+  allowPositionals: true,
+  options: { file: { type: "string" }, repo: { type: "string" }, show: { type: "string" } },
+});
+const config = loadConfig();
+const db = createDb(config.DATABASE_URL);
+
+try {
+  if (values.show) await show(db, values.show);
+  else await submit();
+  process.exit(0);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+}
+
+async function submit() {
+  if (Boolean(values.file) === Boolean(positionals.length)) throw new Error('give the request as "text" or with --file, not both');
+  if (values.repo && !config.HEPH_REPOS.includes(values.repo)) throw new Error(`${values.repo} is not in HEPH_REPOS`);
+  const text = values.file ? await readFile(resolve(process.env.INIT_CWD ?? ".", values.file), "utf8") : positionals.join(" ");
+  const { request, removed } = await submitRequest(db, { text, source: "cli", repo: values.repo }, config.HEPH_FINGERPRINT_KEY);
+  console.log(`Submitted ${request.id}`);
+  if (removed) console.log(`Removed ${removed} credential(s) or email address(es) before saving.`);
+  console.log(`See progress: pnpm request --show ${request.id}`);
+}
+
+async function show(db: Db, id: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error(`not a request id: ${id}`);
+  const [request] = await db.select().from(schema.requests).where(eq(schema.requests.id, id));
+  if (!request) throw new Error(`no request ${id}`);
+  const ops = await db.select().from(schema.operations).where(eq(schema.operations.storyRef, `request:${id}`)).orderBy(schema.operations.startedAt);
+  const drafts = await db
+    .select()
+    .from(schema.storyDrafts)
+    .where(eq(schema.storyDrafts.requestId, id))
+    .orderBy(schema.storyDrafts.featureIndex, schema.storyDrafts.round);
+
+  console.log(`Status: ${request.status}\n\n${request.body}\n`);
+  for (const o of ops) {
+    const cost = o.costSource === "unknown" ? "cost unknown" : `$${o.costUsd}`;
+    console.log(`  ${o.step} #${o.attempt} · ${o.status} · ${o.model} · ${cost}`);
+  }
+  console.log(`  total $${ops.reduce((s, o) => s + Number(o.costUsd), 0).toFixed(4)}`);
+  for (const d of drafts.filter((x) => x.approvedAt)) console.log(`\n--- Story ${d.featureIndex + 1} (draft ${d.round}, approved by the reviewer) ---\n${d.body}`);
+  if (request.status !== "needs_human") return;
+  const [ask] = await db
+    .select()
+    .from(schema.decisionRequests)
+    .where(and(eq(schema.decisionRequests.requestId, id), eq(schema.decisionRequests.status, "open")))
+    .orderBy(desc(schema.decisionRequests.createdAt))
+    .limit(1);
+  if (!ask) return;
+  console.log(`\nNeeds a person (${ask.type}): ${ask.question}`);
+  for (const f of (ask.context as { lastFindings?: string[] }).lastFindings ?? []) console.log(`  - ${f}`);
+}
