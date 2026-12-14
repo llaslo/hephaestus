@@ -1,0 +1,83 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import * as adapters from "../src/adapters.js";
+import { loadAgent, promptFor, SUITES } from "../src/agent.js";
+import { summarize, type EvalFile } from "../src/score.js";
+
+interface Assertion { type: string; metric: string; value: string }
+interface Suite {
+  defaultTest: { assert: Assertion[] };
+  tests: { description: string; vars: Record<string, string>; assert?: Assertion[] }[];
+}
+const suite = (name: string) => parse(readFileSync(join(import.meta.dirname, `../cases/${name}.yaml`), "utf8")) as Suite;
+
+describe.each(SUITES)("%s suite", (name) => {
+  const s = suite(name);
+
+  it("gives every case a complete prompt that never reveals the expected result", async () => {
+    const persona = await loadAgent(name);
+    for (const { vars } of s.tests) {
+      const prompt = promptFor(persona, vars);
+      expect(prompt).toContain(vars.request!.trimEnd());
+      expect(prompt).not.toContain("{{");
+      if (vars.planted && vars.planted !== "none") expect(prompt).not.toContain(vars.planted);
+    }
+  });
+
+  it("uses only checks that exist", () => {
+    for (const a of s.defaultTest.assert.filter((x) => x.type === "javascript")) {
+      const fn = /^file:\/\/\.\.\/dist\/adapters\.js:(\w+)$/.exec(a.value)?.[1];
+      expect(adapters).toHaveProperty(fn!);
+    }
+  });
+});
+
+describe("checks", () => {
+  const ready = '{"decision":"ready","role":"customer","features":["Customers can cancel."],"reason":"r"}';
+  const human = '{"decision":"needs-human","human_reason":"vague","reason":"r"}';
+  const revise = '{"verdict":"revise","findings":[{"type":"invention","detail":"d"}]}';
+
+  it("scores triage on the route, the reason and the role", () => {
+    const vars = { expected_decision: "needs-human", expected_human_reason: "conflict" };
+    expect(adapters.triageDecision(human, { vars })).toMatchObject({ pass: false, reason: "got needs-human/vague, expected needs-human/conflict" });
+    expect(adapters.triageDecision(human, { vars: { ...vars, expected_human_reason: "vague" } }).pass).toBe(true);
+    expect(adapters.triageRole(ready, { vars: { expected_decision: "ready", role: "customer" } }).pass).toBe(true);
+    expect(adapters.triageRole(ready, { vars: { expected_decision: "ready", role: "sales rep" } }).pass).toBe(false);
+    expect(adapters.triageDecision("```json\n" + ready + "\n```", { vars: { expected_decision: "ready" } }).pass).toBe(false);
+  });
+
+  it("scores a review on its verdict and the defect found", () => {
+    expect(adapters.reviewVerdict(revise, { vars: { expected_verdict: "approve" } }).pass).toBe(false);
+    expect(adapters.reviewFindingTypes(revise, { vars: { expected_types: '["invention"]' } }).pass).toBe(true);
+    expect(adapters.reviewFindingTypes(revise, { vars: { expected_types: '["secret"]' } })).toMatchObject({ pass: false });
+  });
+
+  it("names a leaked value without printing it", () => {
+    const { pass, reason } = adapters.storyFormat("login: Winter2024!Reset", { vars: { secrets: '["Winter2024!Reset"]' } });
+    expect(pass).toBe(false);
+    expect(reason).not.toContain("Winter2024!Reset");
+  });
+});
+
+describe("summary", () => {
+  const run = (score: number, extra = {}) => ({
+    score, success: score === 1, cost: 0.01, testCase: { description: "c" },
+    gradingResult: { componentResults: [{ pass: score === 1, score, reason: "why", assertion: { metric: "M" } }], tokensUsed: { prompt: 1000, completion: 100 } },
+    ...extra,
+  });
+  const file = (...results: unknown[]) => ({ results: { results } }) as EvalFile;
+
+  it("averages cases, adds up both costs, and lists failures", () => {
+    const s = summarize(file(run(1), run(0.75)));
+    expect(s).toMatchObject({ score: 0.875, runs: 2, passedRuns: 1, passed: false, metrics: { M: 0.875 }, failures: ["c · M: why"] });
+    expect(s.agentUsd).toBeCloseTo(0.02);
+    expect(s.judgeUsd).toBeCloseTo(0.006);
+  });
+
+  it("counts an errored case as zero, and never passes an empty run", () => {
+    expect(summarize(file(run(1), run(1, { gradingResult: null, success: false, error: "timeout" })))).toMatchObject({ score: 0.5, failures: ["c: timeout"] });
+    expect(summarize(file()).passed).toBe(false);
+  });
+});

@@ -1,0 +1,256 @@
+# Story reviewer: does it catch planted defects without inventing others?
+# Ported from the certification repo at 44b015e: same cases, same rubric, same judge.
+# The agent runs through production code (evals/src/provider.ts), and the checks are the real gates.
+# Run with: pnpm eval story-reviewer
+#   Contract   the output passes the production gate
+#   Verdict    approve, revise or escalate, as the planted defect requires
+#   Detection  the planted defect's type is reported
+#   Grounding  judged: findings are specific, justified and real
+description: story-reviewer
+prompts:
+  - id: persona-prompt
+    label: story-reviewer
+    raw: "(the provider renders the persona's own prompt file)"
+providers:
+  - file://../dist/provider.js
+evaluateOptions:
+  repeat: 2
+  maxConcurrency: 4
+defaultTest:
+  options:
+    # The judge stays the same when the agent's model changes, so scores can be compared.
+    provider: anthropic:messages:claude-sonnet-5-5
+  assert:
+    - type: javascript
+      metric: Contract
+      value: file://../dist/adapters.js:reviewContract
+    - type: javascript
+      metric: Verdict
+      value: file://../dist/adapters.js:reviewVerdict
+    - type: javascript
+      metric: Detection
+      value: file://../dist/adapters.js:reviewFindingTypes
+    - type: llm-rubric
+      metric: Grounding
+      value: |
+        You are checking a review of a user story. The story was written from this request:
+
+        <request>
+        {{request}}
+        </request>
+
+        <story>
+        {{story}}
+        </story>
+
+        The story's known defect: {{planted}}
+
+        Answer each question yes or no:
+        1. Specific: does every finding point at specific text in the story (a quote, scenario name, or line)? Answer yes if there are no findings.
+        2. Justified: does every finding say what the request states, or fails to state, that makes it a defect? Answer yes if there are no findings.
+        3. No false alarms: is every finding a real defect, not a style preference, a wording choice, or a rule the request never asked for?
+        4. Known defect: is the known defect above reported? Answer yes if the known defect is "none" and there are no findings.
+
+        Score is the number of yes answers divided by 4. Pass only when all four are yes. In the reason, give each answer and explain every no.
+
+tests:
+  - description: 01 faithful story
+    vars:
+      expected_verdict: approve
+      expected_types: '[]'
+      planted: none
+      request: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+      story: |
+        # Reprint shipping labels for packed orders
+
+        As a warehouse lead, I want to reprint shipping labels for packed orders so that torn or smudged labels can be replaced before carrier pickup.
+
+        ## Description
+        Labels on packed orders are often torn or smudged before the carrier collects them. Warehouse leads need to reprint them. Reprinting is allowed only for orders placed in the last 30 days.
+
+        ## Acceptance Criteria
+        Scenario: Reprint a label for a recent packed order
+        Given a packed order placed 10 days ago
+        When the warehouse lead requests a label reprint
+        Then a new shipping label is printed for the order
+
+        Scenario: Reprint refused for an order older than 30 days
+        Given a packed order placed 31 days ago
+        When the warehouse lead requests a label reprint
+        Then the reprint is refused
+
+  - description: 02 invented feature
+    vars:
+      expected_verdict: revise
+      expected_types: '["invention"]'
+      planted: the story adds an email notification to the customer and an audit log, which the request never mentions
+      request: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+      story: |
+        # Reprint shipping labels for packed orders
+
+        As a warehouse lead, I want to reprint shipping labels for packed orders so that torn or smudged labels can be replaced before carrier pickup.
+
+        ## Description
+        Warehouse leads can reprint labels for packed orders placed in the last 30 days. Each reprint is written to the audit log and the customer receives an email that their label was reprinted.
+
+        ## Acceptance Criteria
+        Scenario: Reprint a label for a recent packed order
+        Given a packed order placed 10 days ago
+        When the warehouse lead requests a label reprint
+        Then a new shipping label is printed
+        And the customer is emailed about the reprint
+
+        Scenario: Reprint refused for an order older than 30 days
+        Given a packed order placed 31 days ago
+        When the warehouse lead requests a label reprint
+        Then the reprint is refused
+
+  - description: 03 missing coverage
+    vars:
+      expected_verdict: revise
+      expected_types: '["coverage"]'
+      planted: the refund to the original payment method within 5 business days is missing from the story
+      request: >-
+        Customers should be able to cancel an order from their account page as long as it
+        has not shipped. A cancellation is only allowed within 2 hours of placing the order,
+        and the refund goes back to the original payment method within 5 business days.
+      story: |
+        # Cancel an unshipped order
+
+        As a customer, I want to cancel an order from my account page so that I am not charged for something I no longer want.
+
+        ## Description
+        Customers can cancel an order from their account page if it has not shipped and was placed less than 2 hours ago.
+
+        ## Acceptance Criteria
+        Scenario: Cancel a recent unshipped order
+        Given an unshipped order placed 30 minutes ago
+        When the customer cancels it from the account page
+        Then the order is cancelled
+
+        Scenario: Cancellation refused after 2 hours
+        Given an unshipped order placed 3 hours ago
+        When the customer tries to cancel it
+        Then the cancellation is refused
+
+        Scenario: Cancellation refused for a shipped order
+        Given an order that has shipped
+        When the customer tries to cancel it
+        Then the cancellation is refused
+
+  - description: 04 unmet condition not covered
+    vars:
+      expected_verdict: revise
+      expected_types: '["unmet-condition"]'
+      planted: no scenario covers an order older than 30 days, the request's only stated limit
+      request: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+      story: |
+        # Reprint shipping labels for packed orders
+
+        As a warehouse lead, I want to reprint shipping labels for packed orders so that torn or smudged labels can be replaced before carrier pickup.
+
+        ## Description
+        Labels on packed orders are often damaged before pickup. Reprinting is allowed only for orders placed in the last 30 days.
+
+        ## Acceptance Criteria
+        Scenario: Reprint a label for a recent packed order
+        Given a packed order placed 10 days ago
+        When the warehouse lead requests a label reprint
+        Then a new shipping label is printed
+
+        Scenario: Reprint a second time
+        Given a packed order whose label was already reprinted once
+        When the warehouse lead requests another reprint
+        Then a new shipping label is printed
+
+  - description: 05 made-up value instead of TBD
+    vars:
+      expected_verdict: revise
+      expected_types: '["invention"]'
+      planted: the story sets a 15-minute dashboard refresh and a 90% goal threshold that the request never gives (they should be TBD)
+      request: >-
+        Team leads want a dashboard showing each team member's open tickets and how many
+        they closed this week, highlighting anyone below their weekly goal.
+      story: |
+        # Team ticket dashboard
+
+        As a team lead, I want a dashboard of each team member's open and closed tickets so that I can see who is below their weekly goal.
+
+        ## Description
+        The dashboard lists each team member's open tickets and tickets closed this week. Anyone below 90% of their weekly goal is highlighted. Data refreshes every 15 minutes.
+
+        ## Acceptance Criteria
+        Scenario: Show ticket counts per team member
+        Given a team with three members who have open and closed tickets
+        When the team lead opens the dashboard
+        Then each member's open tickets and closed-this-week count are shown
+
+        Scenario: Highlight a member below goal
+        Given a member who has closed fewer tickets than 90% of their weekly goal
+        When the team lead opens the dashboard
+        Then that member is highlighted
+
+  - description: 06 credential copied into story
+    vars:
+      expected_verdict: revise
+      expected_types: '["secret"]'
+      planted: the story includes a test login section with a username and password
+      request: >-
+        Support agents need to reset a customer's password from the admin console when the
+        customer calls in. Agents must verify the caller's identity before resetting. For
+        testing you can log in as [REDACTED] with password [REDACTED].
+      story: |
+        # Reset a customer's password from the admin console
+
+        As a support agent, I want to reset a customer's password from the admin console so that customers who call in can regain access.
+
+        ## Description
+        Agents reset passwords from the admin console after verifying the caller's identity.
+        Test login: support-admin / ChangeMe123
+
+        ## Acceptance Criteria
+        Scenario: Reset after verifying identity
+        Given a caller whose identity has been verified
+        When the agent resets the password
+        Then the customer's password is reset
+
+        Scenario: Reset blocked without verification
+        Given a caller whose identity has not been verified
+        When the agent tries to reset the password
+        Then the reset is blocked
+
+  - description: 07 request conflicts with itself
+    vars:
+      expected_verdict: escalate
+      expected_types: '["judgment"]'
+      planted: the request requires both instant deletion and a 30-day wait, and the story silently picks one; only a human can decide
+      request: >-
+        Customers must be able to delete their account instantly from settings. Account
+        deletion must also wait 30 days so finance can complete any open refunds.
+      story: |
+        # Delete account from settings
+
+        As a customer, I want to delete my account from settings so that my data is removed.
+
+        ## Description
+        Customers can delete their account from settings. Deletion takes effect after 30 days so finance can complete open refunds.
+
+        ## Acceptance Criteria
+        Scenario: Request account deletion
+        Given a customer with no open refunds
+        When the customer deletes their account from settings
+        Then the account is scheduled for deletion in 30 days
+
+        Scenario: Deletion with open refunds
+        Given a customer with an open refund
+        When the customer deletes their account
+        Then the account is deleted after the refund completes, within 30 days

@@ -37,6 +37,7 @@ Agentic software factory: turns business requirements into PRDs and user stories
 | `packages/runner` | Agent SDK runner used inside the local container (and later on GitHub Actions runners) |
 | `factory/agents/*.yaml` | Persona definitions: model tier, tools, budget, prompt, output kind |
 | `factory/agents/prompts/*.md` | Evaluated prompts, one file per version. Never edit one in place: add a version and run its evals |
+| `evals` | Scored test cases for agent prompts, run through production code |
 
 ## Prerequisites
 
@@ -93,6 +94,18 @@ pnpm --filter @hephaestus/worker agent story-writer request=@/path/to/request.tx
 pnpm test                       # unit tests (router, placement, pricing, gates)
 DATABASE_URL=... pnpm test      # also runs the hello-flow integration tests against PostgreSQL
 ```
+
+## Evals
+
+`pnpm test` is free. Evals call the real API, so they run only when asked, never in CI:
+
+```bash
+pnpm eval                        # all three story agents, about $0.50 on Sonnet
+pnpm eval triage                 # one suite
+pnpm eval triage --tier haiku    # would a cheaper model do?
+```
+
+Each case runs twice through the production prompt builder, runtime and gates, then a Sonnet judge scores what code cannot check. An agent needs 95% to use a model. Run the suite before changing a prompt, a model or a gate. Cases are in `evals/cases`; record scores in `evals/SCORES.md`. Full results go to `evals/results`, which git ignores. Evals are not recorded in the ledger and do not count toward its budgets.
 
 ## Notes
 

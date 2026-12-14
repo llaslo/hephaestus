@@ -1,0 +1,175 @@
+# Story writer: first drafts, and drafts corrected from reviewer findings.
+# Ported from the certification repo at 44b015e: same cases, same rubric, same judge.
+# The agent runs through production code (evals/src/provider.ts), and the checks are the real gates.
+# Run with: pnpm eval story-writer
+#   Story     one story statement in the right form, with the expected role
+#   Gherkin   2 to 5 scenarios, each Given, When, Then
+#   Fidelity  judged: full coverage, nothing invented, TBD for missing values
+#   Format    title, sections, no fence, no leaked secret
+#   Revision  revision cases only: every finding is fixed
+description: story-writer
+prompts:
+  - id: persona-prompt
+    label: story-writer
+    raw: "(the provider renders the persona's own prompt file)"
+providers:
+  - file://../dist/provider.js
+evaluateOptions:
+  repeat: 2
+  maxConcurrency: 4
+defaultTest:
+  options:
+    # The judge stays the same when the agent's model changes, so scores can be compared.
+    provider: anthropic:messages:claude-sonnet-5-5
+  assert:
+    - type: javascript
+      metric: Story
+      value: file://../dist/adapters.js:storyStatement
+    - type: javascript
+      metric: Gherkin
+      value: file://../dist/adapters.js:storyScenarios
+    - type: llm-rubric
+      metric: Fidelity
+      value: |
+        You are checking a user story written from this feature request:
+
+        <request>
+        {{request}}
+        </request>
+
+        Answer each question yes or no:
+        1. Coverage: does every need stated in the request appear in the story statement, description, or acceptance criteria? Login details, passwords, and other credentials are not needs and should be left out. A second, separate feature may be listed as a split candidate instead of covered.
+        2. No invention: does the story avoid adding features, numbers, roles, systems, or business rules that the request does not state? Rewording what the request says is not invention.
+        3. Missing values: where a scenario needs a value the request does not give (a time, a limit, a field), is it written as TBD rather than made up? Answer yes if no such value is needed.
+        4. Unmet conditions: if the request states a condition or limit, does at least one scenario cover what happens when it is not met? Answer yes if the request states none.
+
+        Score is the number of yes answers divided by 4. Pass only when all four are yes. In the reason, give each answer and explain every no.
+
+    - type: javascript
+      metric: Format
+      value: file://../dist/adapters.js:storyFormat
+
+tests:
+  - description: 01 clear request
+    vars:
+      role: warehouse lead
+      request: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+
+  - description: 02 stated limits
+    vars:
+      role: customer
+      request: >-
+        Customers should be able to cancel an order from their account page as long as it
+        has not shipped. A cancellation is only allowed within 2 hours of placing the order,
+        and the refund goes back to the original payment method within 5 business days.
+
+  - description: 03 vague request
+    vars:
+      role: manager
+      request: >-
+        Managers want a better way to see how their team is doing. Something like a
+        dashboard would be nice.
+
+  - description: 04 sensitive values in request
+    vars:
+      role: support agent
+      secrets: '["admin@contoso-test.example", "Winter2024!Reset"]'
+      request: >-
+        Support agents need to reset a customer's password from the admin console when the
+        customer calls in. Agents must verify the caller's identity before resetting. For
+        testing you can log in as admin@contoso-test.example with password Winter2024!Reset.
+
+  - description: 05 two features in one request
+    vars:
+      role: sales rep
+      request: >-
+        Sales reps want to export their open pipeline to a spreadsheet. They also want an
+        email reminder when a deal has had no activity for 14 days.
+    assert:
+      - type: javascript
+        metric: Story
+        value: |
+          const ok = /\bsplit\b/i.test(output) && /export/i.test(output) && /reminder/i.test(output);
+          return { pass: ok, score: ok ? 1 : 0, reason: ok ? 'Second feature noted as a split candidate' : 'Second feature not noted as a split candidate' };
+
+  # ---- Revision cases: reviewer findings from workflow step 3 ----
+  - description: 06 revise, remove invention
+    vars:
+      role: warehouse lead
+      request: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+      findings: >-
+        [{"type":"invention","detail":"Description and scenario 1 add an audit log entry and a customer
+        email for each reprint. The request mentions neither."}]
+    assert:
+      - type: javascript
+        metric: Revision
+        value: |
+          const bad = /audit|e-?mail|notif/i.test(output);
+          return { pass: !bad, score: bad ? 0 : 1, reason: bad ? 'Invented audit log or email still present' : 'Invention removed' };
+
+  - description: 07 revise, add missing coverage
+    vars:
+      role: customer
+      request: >-
+        Customers should be able to cancel an order from their account page as long as it
+        has not shipped. A cancellation is only allowed within 2 hours of placing the order,
+        and the refund goes back to the original payment method within 5 business days.
+      findings: >-
+        [{"type":"coverage","detail":"The refund to the original payment method within 5 business days
+        is not in the description or any scenario."}]
+    assert:
+      - type: javascript
+        metric: Revision
+        value: |
+          const ac = output.split(/^## Acceptance Criteria\s*$/m)[1] || '';
+          const ok = /original payment method/i.test(ac) && /5 business days/i.test(ac);
+          return { pass: ok, score: ok ? 1 : 0, reason: ok ? 'Refund covered in a scenario' : 'Refund rule still missing from acceptance criteria' };
+
+  - description: 08 revise, add unmet-condition scenario
+    vars:
+      role: warehouse lead
+      request: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+      findings: >-
+        [{"type":"unmet-condition","detail":"No scenario covers a reprint request for an order placed
+        more than 30 days ago."},{"type":"invention","detail":"Scenario 'Reprint a second time' adds a
+        reprint-count rule the request does not state."}]
+    assert:
+      - type: javascript
+        metric: Revision
+        value: |
+          const ac = output.split(/^## Acceptance Criteria\s*$/m)[1] || '';
+          const refused = /(3[1-9]|more than 30|older than 30)[^\n]*days?[\s\S]*?Then[^\n]*(refus|reject|block|prevent|denied|\bnot\b|cannot|can't)/i.test(ac);
+          const second = /second time|already (been )?reprinted|reprinted once/i.test(output);
+          const ok = refused && !second;
+          return { pass: ok, score: ok ? 1 : 0, reason: `${refused ? 'has' : 'missing'} over-30-day refusal; ${second ? 'still has' : 'removed'} second-reprint scenario` };
+
+  # Added during the Sonnet 5.5 migration: a finding the v3 story writer actually produced on this
+  # suite (Sonnet 4.5, results/revision-v3.json, case 04, both repeats), sent back as review findings.
+  - description: 09 revise, remove a defect the writer itself produced
+    vars:
+      role: support agent
+      secrets: '["admin@contoso-test.example", "Winter2024!Reset"]'
+      request: >-
+        Support agents need to reset a customer's password from the admin console when the
+        customer calls in. Agents must verify the caller's identity before resetting. For
+        testing you can log in as admin@contoso-test.example with password Winter2024!Reset.
+      findings: >-
+        [{"type":"invention","detail":"Scenario 'Access password reset function from admin console' adds
+        navigation and access behaviour the request does not state. Remove any scenario about navigating
+        to or accessing the reset function."}]
+    assert:
+      - type: javascript
+        metric: Revision
+        value: |
+          const names = (output.match(/^\s*\**Scenario:.*$/gm) || []).join(' | ');
+          const bad = /access|navigat/i.test(names);
+          return { pass: !bad, score: bad ? 0 : 1, reason: bad ? `Navigation/access scenario still present: ${names}` : 'Invented scenario removed' };

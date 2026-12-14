@@ -113,7 +113,7 @@ function judge<K extends OutputName>(
 }
 
 /** `source` is the fixed text of the prompt, which the ledger records a hash of. */
-function buildPrompts(persona: Persona, input: Record<string, string> | string) {
+export function buildPrompts(persona: Persona, input: Record<string, string> | string) {
   if (typeof input === "string") {
     if (persona.system === undefined) throw new Error(`${persona.name} has a prompt file: pass its variables`);
     return { systemPrompt: persona.system, prompt: input, source: persona.system };
