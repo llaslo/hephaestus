@@ -127,9 +127,9 @@ Test writer and test review prompts, `checkTests`, `checkTestReview`, and their 
 - New tables for sign-in users and the allow-list.
 - `workflow_runs`: `story_id` is required today, but a request has no story yet. Make it nullable and add `request_id`, with a check that one is set.
 - `stories`: `number` is required, so store drafts separately (`story_drafts`) until the issue exists.
-- `operations`: add `prompt_version`, `prompt_sha256`, `feature_index`.
+- `operations`: add `prompt_version` and `prompt_sha256` (done in PR 3), and `feature_index`.
 - `decision_requests`: make `story_ref` nullable (a paused request may have no story), and add the decision payload, its hash, and `consumed_at` for single use.
-- `runtime` enum: add `messages`.
+- `runtime` enum: add `messages` (done in PR 3).
 
 ## Build order
 

@@ -6,6 +6,7 @@ export interface AgentTask {
   operationId: string;
   persona: string;
   model: string;
+  /** Empty for personas whose whole prompt is the user message. */
   systemPrompt: string;
   /** The task prompt. Must never contain credentials: transcripts persist. */
   prompt: string;
@@ -14,6 +15,8 @@ export interface AgentTask {
   budgetUsd: number;
   /** Tools the persona may use (names from the runtime's built-in toolset). */
   allowedTools: string[];
+  /** Cap on tokens written. Only the messages runtime applies it. */
+  maxOutputTokens: number;
   timeoutMs: number;
 }
 

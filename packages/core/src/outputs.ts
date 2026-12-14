@@ -1,0 +1,66 @@
+import { storyReviewContract, triageContract, type ContractResult } from "./gates/contracts.js";
+import { storyGate } from "./gates/story.js";
+import { ChangeProposalSchema, extractJsonBlock, type ChangeProposal, type OutputName, type StoryReview, type Triage } from "./schemas.js";
+
+export interface OutputTypes {
+  change_proposal: ChangeProposal;
+  triage: Triage;
+  story: string;
+  story_review: StoryReview;
+}
+
+/**
+ * json_block: prose, then a final ```json block. bare_json: the whole output is JSON, no fence.
+ * markdown: the whole output is the document.
+ */
+export type OutputKind = "json_block" | "bare_json" | "markdown";
+
+export interface OutputOptions {
+  /** For stories: the role triage found, which the story must use. */
+  role?: string;
+}
+
+interface OutputSpec<T> {
+  kind: OutputKind;
+  check(text: string, opts: OutputOptions): ContractResult<T>;
+}
+
+export const OUTPUTS: { [K in OutputName]: OutputSpec<OutputTypes[K]> } = {
+  change_proposal: { kind: "json_block", check: changeProposalContract },
+  triage: { kind: "bare_json", check: triageContract },
+  story: {
+    kind: "markdown",
+    check(text, { role }) {
+      const verdict = storyGate(text, { role });
+      return verdict.passed ? { verdict, value: text } : { verdict, value: null };
+    },
+  },
+  story_review: { kind: "bare_json", check: storyReviewContract },
+};
+
+/** The model stopped before finishing, so its text must not be used even if it looks complete. */
+const INCOMPLETE: Record<string, string> = {
+  max_tokens: "output was cut off at the token limit",
+  model_context_window_exceeded: "output was cut off at the context limit",
+  refusal: "the model declined the request",
+};
+
+/** First gate for every operation: is the output complete, and in the shape the persona promises? */
+export function checkOutput<K extends OutputName>(
+  name: K,
+  result: { finalText: string; stopReason: string },
+  opts: OutputOptions = {},
+): ContractResult<OutputTypes[K]> {
+  const incomplete = INCOMPLETE[result.stopReason];
+  if (incomplete) return { verdict: { gate: "G0-schema", passed: false, findings: [incomplete] }, value: null };
+  return OUTPUTS[name].check(result.finalText, opts);
+}
+
+function changeProposalContract(text: string): ContractResult<ChangeProposal> {
+  const fail = (findings: string[]) => ({ verdict: { gate: "G0-schema", passed: false, findings }, value: null });
+  const raw = extractJsonBlock(text);
+  if (raw === null) return fail(["no parseable json block in final message"]);
+  const parsed = ChangeProposalSchema.safeParse(raw);
+  if (!parsed.success) return fail(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
+  return { verdict: { gate: "G0-schema", passed: true, findings: [] }, value: parsed.data };
+}

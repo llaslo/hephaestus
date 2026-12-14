@@ -5,6 +5,8 @@ export * from "./placement.js";
 export * from "./runtime.js";
 export * from "./schemas.js";
 export * from "./personas.js";
+export * from "./prompts.js";
+export * from "./outputs.js";
 export * from "./gates.js";
 export * from "./gates/contracts.js";
 export * from "./gates/secrets.js";

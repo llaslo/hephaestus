@@ -11,6 +11,8 @@ export type StartOperation = Pick<
   | "storyRef"
   | "repo"
   | "persona"
+  | "promptVersion"
+  | "promptSha256"
   | "category"
   | "description"
   | "model"
@@ -44,6 +46,11 @@ async function loadPrices(db: Db): Promise<(PriceList & { id: string })[]> {
     longContextMultiplier: r.longContextMultiplier === null ? null : Number(r.longContextMultiplier),
     source: r.source,
   }));
+}
+
+/** Today's price list for a model. */
+export async function currentPrice(db: Db, model: string): Promise<PriceList | undefined> {
+  return priceAt(await loadPrices(db), model, new Date());
 }
 
 /**

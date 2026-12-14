@@ -30,7 +30,7 @@ export const categoryEnum = pgEnum("operation_category", [
   "triage",
 ]);
 
-export const runtimeEnum = pgEnum("runtime", ["managed", "managed_self_hosted", "local", "actions"]);
+export const runtimeEnum = pgEnum("runtime", ["managed", "managed_self_hosted", "local", "actions", "messages"]);
 
 export const operationStatusEnum = pgEnum("operation_status", [
   "running",
@@ -123,6 +123,9 @@ export const operations = pgTable(
     storyRef: text("story_ref"),
     repo: text("repo"),
     persona: text("persona").notNull(),
+    /** The persona's version, and a hash of its prompt text before variables are filled in. */
+    promptVersion: integer("prompt_version"),
+    promptSha256: text("prompt_sha256"),
     category: categoryEnum("category").notNull(),
     description: text("description").notNull(),
     model: text("model").notNull(),

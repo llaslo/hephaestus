@@ -5,18 +5,21 @@ import Anthropic from "@anthropic-ai/sdk";
 import { PgBoss } from "pg-boss";
 import {
   createDb,
+  currentPrice,
   loadConfig,
   loadPersonas,
   reapStaleRuns,
   unplaceablePinnedRepos,
   type AgentRuntime,
+  type Persona,
   type PlacementPolicy,
   type RuntimeKind,
 } from "@hephaestus/core";
 import { GitHubAdapter } from "./github.js";
 import { ManagedAgentsRuntime } from "./runtimes/managed.js";
+import { MessagesRuntime } from "./runtimes/messages.js";
 import { LocalDockerRuntime } from "./runtimes/local-docker.js";
-import { runHello } from "./flows/hello.js";
+import { runHello, type HelloDeps } from "./flows/hello.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 loadEnv({ path: join(root, ".env.local") });
@@ -32,19 +35,26 @@ interface QueuedIssue {
 const POLL_QUEUE = "poll-github";
 const HELLO_QUEUE = "hello-run";
 
+function isHello(persona: Persona | undefined): persona is HelloDeps["persona"] {
+  return persona?.output === "change_proposal";
+}
+
 async function main() {
   const config = loadConfig();
   const db = createDb(config.DATABASE_URL);
   const github = await GitHubAdapter.create(config.GITHUB_APP_ID, config.GITHUB_APP_PRIVATE_KEY_PATH);
   const personas = await loadPersonas(join(root, "factory/agents"));
   const hello = personas.get("hello");
-  if (!hello) throw new Error("factory/agents/hello.yaml is missing");
+  if (!isHello(hello)) throw new Error("factory/agents/hello.yaml is missing, or its output is not change_proposal");
 
-  const runtimes: Partial<Record<RuntimeKind, AgentRuntime>> = {};
+  const anthropic = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY });
+  const runtimes: Partial<Record<RuntimeKind, AgentRuntime>> = {
+    messages: new MessagesRuntime(anthropic, (model) => currentPrice(db, model)),
+  };
   const baseAgentId = process.env.MANAGED_AGENT_ID;
   if (config.MANAGED_ENVIRONMENT_ID && baseAgentId) {
     runtimes.managed = new ManagedAgentsRuntime(
-      new Anthropic({ apiKey: config.ANTHROPIC_API_KEY }),
+      anthropic,
       baseAgentId,
       config.MANAGED_ENVIRONMENT_ID,
     );
@@ -61,7 +71,7 @@ async function main() {
 
   const policy: PlacementPolicy = {
     defaultRuntime: config.HEPH_DEFAULT_RUNTIME,
-    byPersona: hello.runtime ? { [hello.name]: hello.runtime } : {},
+    byPersona: Object.fromEntries([...personas.values()].flatMap((p) => (p.runtime ? [[p.name, p.runtime]] : []))),
     byRepo: {},
     pinnedRepos: config.HEPH_PINNED_REPOS,
   };

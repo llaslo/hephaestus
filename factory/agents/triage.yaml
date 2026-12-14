@@ -1,0 +1,13 @@
+# Routes one feature request: ready, split, or needs a human.
+# The prompt is the evaluated certification text, unchanged. Any edit is a new version: add a
+# file, raise `version`, and run the evals again before switching.
+name: triage
+version: 2
+category: triage
+defaultTier: sonnet
+runtime: messages
+maxTurns: 1
+budgetUsd: 0.20
+timeoutSeconds: 300
+prompt: prompts/triage.v2.md
+output: triage

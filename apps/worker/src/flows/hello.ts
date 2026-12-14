@@ -1,16 +1,12 @@
 import { randomBytes } from "node:crypto";
 import {
-  ChangeProposalSchema,
   eq,
-  OUTPUT_SCHEMAS,
   choosePlacement,
   claimVsEvidenceGate,
-  extractJsonBlock,
   fingerprintSecrets,
   leakGate,
   redact,
   REDACTED,
-  finishOperation,
   route,
   schema,
   HEARTBEAT_SECONDS,
@@ -18,13 +14,9 @@ import {
   claimRun,
   committedForRunUsd,
   committedTodayUsd,
-  isRuntimeFailure,
   pauseRun,
   runHistory,
-  RuntimeFailure,
-  startOperation,
   updateRun,
-  type AgentRunResult,
   type AgentRuntime,
   type ChangeProposal,
   type Config,
@@ -35,13 +27,14 @@ import {
   type PlacementPolicy,
   type RuntimeKind,
 } from "@hephaestus/core";
+import { runOperation } from "../operation.js";
 import { LABELS, type GitHubAdapter, type Issue } from "../github.js";
 
 export interface HelloDeps {
   db: Db;
   github: GitHubAdapter;
   runtimes: Partial<Record<RuntimeKind, AgentRuntime>>;
-  persona: Persona;
+  persona: Persona & { output: "change_proposal" };
   policy: PlacementPolicy;
   config: Config;
   log: (msg: string, extra?: Record<string, unknown>) => void;
@@ -199,71 +192,25 @@ async function drive(
     const runtime = deps.runtimes[placement.runtime];
     if (!runtime) throw new Error(`runtime ${placement.runtime} is not configured`);
 
-    const attempt = history.attempts + 1;
-    const startedAt = new Date();
-    const operationId = await startOperation(db, {
-      workflowRunId: run.id,
-      storyRef,
-      repo,
-      persona: persona.name,
-      category: persona.category,
-      description: `hello: propose change for #${issue.number} "${issue.title.slice(0, 80)}"`,
-      model: decision.model,
-      tier: decision.tier,
-      runtime: placement.runtime,
-      attempt,
-      escalationLevel: decision.escalationLevel,
-      parentOperationId: history.lastOperationId,
-      budgetUsd: persona.budgetUsd.toFixed(6),
+    const outcome = await runOperation(deps, {
+      persona,
+      runtime,
+      route: decision,
+      input: buildPrompt(issue, ctx, history.feedback),
+      ledger: {
+        workflowRunId: run.id,
+        storyRef,
+        repo,
+        description: `hello: propose change for #${issue.number} "${issue.title.slice(0, 80)}"`,
+        attempt: history.attempts + 1,
+        parentOperationId: history.lastOperationId,
+      },
+      leakCheck: checkSecrets,
+      gate: (proposal) => claimVsEvidenceGate(proposal, { protectedPaths: [".github"] }),
     });
-    log("operation started", { operationId, model: decision.model, runtime: placement.runtime, attempt });
+    if (outcome.kind !== "passed") continue;
 
-    const crashed = async (error: string, partial?: Partial<AgentRunResult>) => {
-      await finishOperation(db, { id: operationId, model: decision.model, startedAt, result: partial, status: "failed_error", error });
-      log("operation crashed", { operationId, error, costKnown: partial?.usage !== undefined });
-    };
-
-    let result: AgentRunResult;
-    try {
-      result = await runtime.run({
-        operationId,
-        persona: persona.name,
-        model: decision.model,
-        systemPrompt: persona.system,
-        prompt: buildPrompt(issue, ctx, history.feedback),
-        maxTurns: persona.maxTurns,
-        budgetUsd: persona.budgetUsd,
-        allowedTools: persona.tools,
-        timeoutMs: persona.timeoutSeconds * 1000,
-      });
-    } catch (err) {
-      await crashed(String(err), err instanceof RuntimeFailure ? err.partial : undefined);
-      continue;
-    }
-    if (isRuntimeFailure(result.stopReason)) {
-      await crashed(`runtime stopped: ${result.stopReason}`, result);
-      continue;
-    }
-
-    // Gate: structured output parses, then claims match evidence.
-    const leak = checkSecrets(result.finalText);
-    const verdict = leak.passed ? evaluate(persona, result) : leak;
-    await finishOperation(db, {
-      id: operationId,
-      model: decision.model,
-      startedAt,
-      result,
-      verdict,
-      status: verdict.passed ? "succeeded" : "failed_gate",
-    });
-    log("operation finished", { operationId, passed: verdict.passed, findings: verdict.findings });
-    if (!verdict.passed) continue;
-
-    const accepted = {
-      operationId,
-      model: decision.model,
-      proposal: ChangeProposalSchema.parse(extractJsonBlock(result.finalText)),
-    };
+    const accepted = { operationId: outcome.operationId, model: decision.model, proposal: outcome.value };
     checkpoint.accepted = accepted;
     await updateRun(db, run, { stage: "publish", checkpoint });
     return publish(deps, job, run, accepted);
@@ -444,20 +391,6 @@ function secretGate(secrets: string[]): (output: string) => GateVerdict {
     }
     return leakGate(output, fingerprints, key);
   };
-}
-
-function evaluate(persona: Persona, result: AgentRunResult): GateVerdict {
-  const schemaForPersona = OUTPUT_SCHEMAS[persona.output as keyof typeof OUTPUT_SCHEMAS];
-  if (!schemaForPersona) return { gate: "G0-schema", passed: false, findings: [`unknown output schema ${persona.output}`] };
-  const raw = extractJsonBlock(result.finalText);
-  if (raw === null) {
-    return { gate: "G0-schema", passed: false, findings: [`no parseable json block in final message (stop: ${result.stopReason})`] };
-  }
-  const parsed = schemaForPersona.safeParse(raw);
-  if (!parsed.success) {
-    return { gate: "G0-schema", passed: false, findings: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) };
-  }
-  return claimVsEvidenceGate(parsed.data, { protectedPaths: [".github"] });
 }
 
 async function placeOperation(deps: HelloDeps, repo: string) {

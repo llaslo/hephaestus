@@ -3,8 +3,11 @@ import { OPERATION_CATEGORIES } from "./router.js";
 import { TIERS } from "./models.js";
 import { RUNTIMES } from "./placement.js";
 
-/** A persona definition, stored as factory/agents/<name>.yaml. */
-export const PersonaSchema = z.object({
+/** What a persona returns. How each one is written and checked is in outputs.ts. */
+export const OUTPUT_NAMES = ["change_proposal", "triage", "story", "story_review"] as const;
+export type OutputName = (typeof OUTPUT_NAMES)[number];
+
+const PersonaFields = z.strictObject({
   name: z.string().min(1),
   version: z.number().int().positive(),
   category: z.enum(OPERATION_CATEGORIES),
@@ -14,11 +17,28 @@ export const PersonaSchema = z.object({
   budgetUsd: z.number().positive().default(0.5),
   timeoutSeconds: z.number().int().positive().default(900),
   tools: z.array(z.string()).default([]),
-  system: z.string().min(1),
-  /** Name of the output schema in OUTPUT_SCHEMAS. */
-  output: z.string().min(1),
+  /** Most tokens one Messages API call may write, thinking included. The budget can lower it. */
+  maxOutputTokens: z.number().int().positive().default(16_000),
+  /** Fixed instructions, sent as the system prompt. The flow builds the user message. */
+  system: z.string().min(1).optional(),
+  /** Or: a prompt file with {{variables}}, sent as a single user message with no system prompt. */
+  prompt: z.string().min(1).optional(),
+  output: z.enum(OUTPUT_NAMES),
 });
-export type Persona = z.infer<typeof PersonaSchema>;
+
+/** A persona definition, stored as factory/agents/<name>.yaml. */
+export const PersonaSchema = PersonaFields.superRefine((p, ctx) => {
+  const reject = (message: string) => ctx.addIssue({ code: "custom", message });
+  if ((p.system === undefined) === (p.prompt === undefined)) reject("set exactly one of system and prompt");
+  if (p.runtime === "messages" && p.tools.length) reject("the messages runtime has no tools");
+  // Other runtimes add their own system prompt, which would change an evaluated prompt.
+  if (p.prompt !== undefined && p.runtime !== "messages") reject("a prompt file needs runtime: messages");
+});
+
+export type Persona = z.infer<typeof PersonaFields> & {
+  /** Text of the `prompt` file, filled in by loadPersonas. */
+  promptTemplate?: string;
+};
 
 /** Output of the Phase 0 "hello" persona: a small change proposal. */
 export const ChangeProposalSchema = z.object({
@@ -66,11 +86,6 @@ export const StoryReviewSchema = z.discriminatedUnion("verdict", [
   z.object({ verdict: z.literal("escalate"), findings: z.array(storyFinding).min(1) }),
 ]);
 export type StoryReview = z.infer<typeof StoryReviewSchema>;
-
-export const OUTPUT_SCHEMAS = {
-  change_proposal: ChangeProposalSchema,
-} as const;
-export type OutputSchemaName = keyof typeof OUTPUT_SCHEMAS;
 
 /**
  * Agents return their structured result as the LAST ```json fenced block in their final message.
