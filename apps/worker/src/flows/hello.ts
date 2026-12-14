@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   ChangeProposalSchema,
   eq,
@@ -5,6 +6,10 @@ import {
   choosePlacement,
   claimVsEvidenceGate,
   extractJsonBlock,
+  fingerprintSecrets,
+  leakGate,
+  redact,
+  REDACTED,
   finishOperation,
   route,
   schema,
@@ -63,8 +68,16 @@ interface Checkpoint extends Record<string, unknown> {
 
 type ClaimedRun = NonNullable<Awaited<ReturnType<typeof claimRun>>>;
 
-export async function runHello(deps: HelloDeps, job: HelloJob): Promise<void> {
+/**
+ * Email addresses stay: an issue may legitimately ask for a contact address in a file.
+ * Anything that looks like a password, key or token goes.
+ */
+const REDACTION = { emails: false };
+
+export async function runHello(deps: HelloDeps, rawJob: HelloJob): Promise<void> {
   const { db, github, log } = deps;
+  // First thing, so no table, log, prompt, commit or PR below can see a credential.
+  const { job, secrets } = redactJob(rawJob);
   const { repo, issue } = job;
   const storyRef = `github:${repo}#${issue.number}`;
 
@@ -92,7 +105,7 @@ export async function runHello(deps: HelloDeps, job: HelloJob): Promise<void> {
   }, HEARTBEAT_SECONDS * 1000);
   try {
     await github.setLabels(repo, issue.number, [LABELS.inProgress]);
-    await drive(deps, job, run, storyRef);
+    await drive(deps, job, run, storyRef, secrets);
   } catch (err) {
     if (err instanceof ClaimLostError) {
       log("run taken over by another worker", { storyRef, runId: run.id });
@@ -104,13 +117,22 @@ export async function runHello(deps: HelloDeps, job: HelloJob): Promise<void> {
   }
 }
 
-async function drive(deps: HelloDeps, job: HelloJob, run: ClaimedRun, storyRef: string): Promise<void> {
+async function drive(
+  deps: HelloDeps,
+  job: HelloJob,
+  run: ClaimedRun,
+  storyRef: string,
+  issueSecrets: string[],
+): Promise<void> {
   const { db, github, persona, config, log } = deps;
   const { repo, issue } = job;
   const checkpoint = run.checkpoint as Checkpoint;
   if (checkpoint.accepted) return publish(deps, job, run, checkpoint.accepted);
 
-  const ctx = await github.repoContext(repo);
+  const rawCtx = await github.repoContext(repo);
+  const readme = redact(rawCtx.readme, REDACTION);
+  const ctx = { ...rawCtx, readme: readme.text };
+  const checkSecrets = secretGate([...issueSecrets, ...readme.secrets]);
 
   for (;;) {
     await updateRun(db, run); // still ours?
@@ -224,7 +246,8 @@ async function drive(deps: HelloDeps, job: HelloJob, run: ClaimedRun, storyRef: 
     }
 
     // Gate: structured output parses, then claims match evidence.
-    const verdict = evaluate(persona, result);
+    const leak = checkSecrets(result.finalText);
+    const verdict = leak.passed ? evaluate(persona, result) : leak;
     await finishOperation(db, {
       id: operationId,
       model: decision.model,
@@ -396,6 +419,31 @@ async function commentBestEffort({ github, log }: HelloDeps, { repo, issue }: He
   await github
     .comment(repo, issue.number, body)
     .catch((err) => log("could not comment", { repo, issue: issue.number, err: String(err) }));
+}
+
+function redactJob(job: HelloJob): { job: HelloJob; secrets: string[] } {
+  const title = redact(job.issue.title, REDACTION);
+  const body = redact(job.issue.body, REDACTION);
+  return {
+    job: { ...job, issue: { ...job.issue, title: title.text, body: body.text } },
+    secrets: [...title.secrets, ...body.secrets],
+  };
+}
+
+/** Output must not repeat a removed secret, nor write the placeholder into a file in its place. */
+function secretGate(secrets: string[]): (output: string) => GateVerdict {
+  const key = randomBytes(32); // only needed for this run; nothing here is stored
+  const fingerprints = fingerprintSecrets(secrets, key);
+  return (output) => {
+    if (secrets.length && output.includes(REDACTED)) {
+      return {
+        gate: "secret-leak",
+        passed: false,
+        findings: [`output contains the placeholder ${REDACTED}; leave files with redacted content unchanged`],
+      };
+    }
+    return leakGate(output, fingerprints, key);
+  };
 }
 
 function evaluate(persona: Persona, result: AgentRunResult): GateVerdict {

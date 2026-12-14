@@ -42,6 +42,31 @@ export const ChangeProposalSchema = z.object({
 });
 export type ChangeProposal = z.infer<typeof ChangeProposalSchema>;
 
+const text = z.string().trim().min(1);
+
+export const HUMAN_REASONS = ["vague", "conflict", "security", "out-of-scope"] as const;
+
+/** Route for one feature request: build it, split it, or stop for a person. */
+export const TriageSchema = z.discriminatedUnion("decision", [
+  z.object({ decision: z.literal("ready"), role: text, features: z.array(text).length(1), reason: text }),
+  z.object({ decision: z.literal("split"), role: text, features: z.array(text).min(2), reason: text }),
+  z.object({ decision: z.literal("needs-human"), human_reason: z.enum(HUMAN_REASONS), reason: text }),
+]);
+export type Triage = z.infer<typeof TriageSchema>;
+
+const storyFinding = z.object({
+  type: z.enum(["invention", "coverage", "unmet-condition", "secret", "format", "judgment"]),
+  detail: z.string(),
+});
+
+/** Adversarial review of a story against the request it was written from. */
+export const StoryReviewSchema = z.discriminatedUnion("verdict", [
+  z.object({ verdict: z.literal("approve"), findings: z.array(storyFinding).length(0) }),
+  z.object({ verdict: z.literal("revise"), findings: z.array(storyFinding).min(1) }),
+  z.object({ verdict: z.literal("escalate"), findings: z.array(storyFinding).min(1) }),
+]);
+export type StoryReview = z.infer<typeof StoryReviewSchema>;
+
 export const OUTPUT_SCHEMAS = {
   change_proposal: ChangeProposalSchema,
 } as const;

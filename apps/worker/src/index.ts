@@ -16,13 +16,18 @@ import {
 import { GitHubAdapter } from "./github.js";
 import { ManagedAgentsRuntime } from "./runtimes/managed.js";
 import { LocalDockerRuntime } from "./runtimes/local-docker.js";
-import { runHello, type HelloJob } from "./flows/hello.js";
+import { runHello } from "./flows/hello.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 loadEnv({ path: join(root, ".env.local") });
 
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ t: new Date().toISOString(), msg, ...extra }));
+
+interface QueuedIssue {
+  repo: string;
+  number: number;
+}
 
 const POLL_QUEUE = "poll-github";
 const HELLO_QUEUE = "hello-run";
@@ -87,11 +92,11 @@ async function main() {
     if (reaped.length) log("recovered abandoned runs", { runs: reaped });
     for (const repo of config.HEPH_REPOS) {
       try {
-        const seenAt = new Date().toISOString();
         const issues = await github.approvedIssues(repo, config.HEPH_APPROVED_LABEL);
         for (const issue of issues) {
           // singletonKey: never two runs for the same issue at once.
-          await boss.send(HELLO_QUEUE, { repo, issue, seenAt } satisfies HelloJob, {
+          // Only a pointer is queued: issue text may hold credentials, and the queue is a database table.
+          await boss.send(HELLO_QUEUE, { repo, number: issue.number } satisfies QueuedIssue, {
             singletonKey: `${repo}#${issue.number}`,
             retryLimit: 0,
           });
@@ -103,9 +108,13 @@ async function main() {
     }
   });
 
-  await boss.work<HelloJob>(HELLO_QUEUE, async (jobs) => {
+  await boss.work<QueuedIssue>(HELLO_QUEUE, async (jobs) => {
     for (const job of jobs) {
-      await runHello({ db, github, runtimes, persona: hello, policy, config, log }, job.data);
+      const { repo, number } = job.data;
+      const seenAt = new Date().toISOString();
+      const issue = await github.approvedIssue(repo, number, config.HEPH_APPROVED_LABEL);
+      if (!issue) continue;
+      await runHello({ db, github, runtimes, persona: hello, policy, config, log }, { repo, issue, seenAt });
     }
   });
 
