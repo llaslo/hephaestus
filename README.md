@@ -105,7 +105,7 @@ pnpm eval triage                 # one suite
 pnpm eval triage --tier haiku    # would a cheaper model do?
 ```
 
-Each case runs twice through the production prompt builder, runtime and gates, then a Sonnet judge scores what code cannot check. An agent needs 95% to use a model. Run the suite before changing a prompt, a model or a gate. Cases are in `evals/cases`; full results go to `evals/results`, which git ignores. Evals are not recorded in the ledger and do not count toward its budgets.
+Each case runs twice through the production prompt builder, runtime and gates, then a Sonnet judge scores what code cannot check. An agent needs 95% to use a model. Run the suite before changing a prompt, a model or a gate. Cases are in `evals/cases`; record scores in `evals/SCORES.md`. Full results go to `evals/results`, which git ignores. Evals are not recorded in the ledger and do not count toward its budgets.
 
 ## Notes
 
