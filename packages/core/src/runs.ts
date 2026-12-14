@@ -9,25 +9,32 @@ export type WorkflowRun = typeof workflowRuns.$inferSelect;
 export const STALE_RUN_SECONDS = 180;
 export const HEARTBEAT_SECONDS = 30;
 
+export type ClaimedRun = WorkflowRun & { claimId: string };
+
 /** Thrown when another worker has taken over the run. The loser must stop without side effects. */
 export class ClaimLostError extends Error {
   override readonly name = "ClaimLostError";
 }
 
+/** What a run is about: a story (GitHub issue) or a request that has no story yet. */
+export type RunSubject = { storyId: string } | { requestId: string };
+
 /**
- * Take ownership of a story's run: resume the paused one if there is one, else start fresh.
- * Returns null when another worker already has a live run, or when the story's last run ended
- * after `seenAt` (the job was queued from labels that are now out of date).
+ * Take ownership of a subject's run: resume the paused one if there is one, else start fresh.
+ * Returns null when another worker already has a live run, or when the subject's last run ended
+ * after `seenAt` (the job was queued from information that is now out of date).
  */
 export async function claimRun(
   db: Db,
-  args: { storyId: string; workflow: string; stage: string; seenAt?: Date },
-): Promise<(WorkflowRun & { claimId: string }) | null> {
+  args: RunSubject & { workflow: string; stage: string; seenAt?: Date },
+): Promise<ClaimedRun | null> {
   const claimId = randomUUID();
+  const subject = "storyId" in args ? { storyId: args.storyId } : { requestId: args.requestId };
+  const isSubject = "storyId" in args ? eq(workflowRuns.storyId, args.storyId) : eq(workflowRuns.requestId, args.requestId);
   const [latest] = await db
     .select()
     .from(workflowRuns)
-    .where(and(eq(workflowRuns.storyId, args.storyId), eq(workflowRuns.workflow, args.workflow)))
+    .where(and(isSubject, eq(workflowRuns.workflow, args.workflow)))
     .orderBy(desc(workflowRuns.startedAt))
     .limit(1);
 
@@ -46,7 +53,7 @@ export async function claimRun(
   // The partial unique index makes this insert a no-op if another worker got there first.
   const [created] = await db
     .insert(workflowRuns)
-    .values({ storyId: args.storyId, workflow: args.workflow, stage: args.stage, status: "running", claimId, heartbeatAt: sql`now()` })
+    .values({ ...subject, workflow: args.workflow, stage: args.stage, status: "running", claimId, heartbeatAt: sql`now()` })
     .onConflictDoNothing()
     .returning();
   return created ? { ...created, claimId } : null;
@@ -112,6 +119,7 @@ export async function reapStaleRuns(db: Db, staleSeconds = STALE_RUN_SECONDS): P
 }
 
 export interface RunHistory {
+  /** Number of the step's latest attempt. */
   attempts: number;
   gateFailures: number;
   crashes: number;
@@ -120,9 +128,13 @@ export interface RunHistory {
   feedback: string[];
 }
 
-/** Rebuild the retry state from the ledger, so a resumed run continues where it stopped. */
-export async function runHistory(db: Db, runId: string): Promise<RunHistory> {
-  const ops = await db.select().from(operations).where(eq(operations.workflowRunId, runId)).orderBy(asc(operations.attempt));
+/** Rebuild a step's retry state from the ledger, so a resumed run continues where it stopped. */
+export async function runHistory(db: Db, runId: string, step: string): Promise<RunHistory> {
+  const ops = await db
+    .select()
+    .from(operations)
+    .where(and(eq(operations.workflowRunId, runId), eq(operations.step, step)))
+    .orderBy(asc(operations.attempt));
   // A crash produces no findings, so feedback comes from the last attempt that reached the gate.
   const judged = ops.filter((o) => o.status === "failed_gate").at(-1);
   return {

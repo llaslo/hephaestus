@@ -18,6 +18,7 @@ export type StartOperation = Pick<
   | "model"
   | "tier"
   | "runtime"
+  | "step"
   | "attempt"
   | "escalationLevel"
   | "parentOperationId"

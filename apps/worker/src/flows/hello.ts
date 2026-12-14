@@ -1,43 +1,28 @@
 import { randomBytes } from "node:crypto";
 import {
   eq,
-  choosePlacement,
   claimVsEvidenceGate,
   fingerprintSecrets,
   leakGate,
   redact,
   REDACTED,
-  route,
   schema,
-  HEARTBEAT_SECONDS,
-  ClaimLostError,
   claimRun,
-  committedForRunUsd,
-  committedTodayUsd,
   pauseRun,
-  runHistory,
   updateRun,
-  type AgentRuntime,
   type ChangeProposal,
+  type ClaimedRun,
   type Config,
   type Db,
   type GateVerdict,
   type Persona,
-  type Placement,
-  type PlacementPolicy,
-  type RuntimeKind,
 } from "@hephaestus/core";
-import { runOperation } from "../operation.js";
+import { MAX_CRASHES, MAX_ERRORS, placeOrHold, runStep, whileOwned, type FlowDeps, type StepStop } from "../step.js";
 import { LABELS, type GitHubAdapter, type Issue } from "../github.js";
 
-export interface HelloDeps {
-  db: Db;
+export interface HelloDeps extends FlowDeps {
   github: GitHubAdapter;
-  runtimes: Partial<Record<RuntimeKind, AgentRuntime>>;
   persona: Persona & { output: "change_proposal" };
-  policy: PlacementPolicy;
-  config: Config;
-  log: (msg: string, extra?: Record<string, unknown>) => void;
 }
 
 export interface HelloJob {
@@ -47,19 +32,12 @@ export interface HelloJob {
   seenAt?: string;
 }
 
-/** Runtime crashes tolerated per run. They retry on the same model tier and never escalate. */
-export const MAX_CRASHES = 3;
-/** Unexpected control-plane errors (GitHub, database) tolerated per run. */
-export const MAX_ERRORS = 3;
-
 /** What a run must remember between workers. Retry counts come from the ledger instead. */
 interface Checkpoint extends Record<string, unknown> {
   errors?: number;
   /** Set once an attempt passes its gate, so a failed publish never pays for the work twice. */
   accepted?: { operationId: string; model: string; proposal: ChangeProposal };
 }
-
-type ClaimedRun = NonNullable<Awaited<ReturnType<typeof claimRun>>>;
 
 /**
  * Email addresses stay: an issue may legitimately ask for a contact address in a file.
@@ -75,9 +53,9 @@ export async function runHello(deps: HelloDeps, rawJob: HelloJob): Promise<void>
   const storyRef = `github:${repo}#${issue.number}`;
 
   // Refuse before touching any state: no run, no labels, nothing to clean up.
-  const hold = await holdReason(deps, repo);
-  if (hold) {
-    log("story left queued", { storyRef, reason: hold });
+  const hold = await placeOrHold(deps, deps.persona, repo);
+  if (hold.kind === "wait") {
+    log("story left queued", { storyRef, reason: hold.reason });
     return;
   }
 
@@ -93,21 +71,16 @@ export async function runHello(deps: HelloDeps, rawJob: HelloJob): Promise<void>
     return;
   }
 
-  const heartbeat = setInterval(() => {
-    updateRun(db, run).catch((err) => log("heartbeat failed", { storyRef, err: String(err) }));
-  }, HEARTBEAT_SECONDS * 1000);
-  try {
-    await github.setLabels(repo, issue.number, [LABELS.inProgress]);
-    await drive(deps, job, run, storyRef, secrets);
-  } catch (err) {
-    if (err instanceof ClaimLostError) {
-      log("run taken over by another worker", { storyRef, runId: run.id });
-      return;
-    }
-    await recover(deps, job, run, storyRef, err);
-  } finally {
-    clearInterval(heartbeat);
-  }
+  await whileOwned(
+    deps,
+    run,
+    storyRef,
+    async () => {
+      await github.setLabels(repo, issue.number, [LABELS.inProgress]);
+      await drive(deps, job, run, storyRef, secrets);
+    },
+    (err) => recover(deps, job, run, storyRef, err),
+  );
 }
 
 async function drive(
@@ -127,93 +100,62 @@ async function drive(
   const ctx = { ...rawCtx, readme: readme.text };
   const checkSecrets = secretGate([...issueSecrets, ...readme.secrets]);
 
-  for (;;) {
-    await updateRun(db, run); // still ours?
-    const history = await runHistory(db, run.id);
+  const outcome = await runStep(deps, {
+    run,
+    step: "build",
+    persona,
+    repo,
+    storyRef,
+    description: `hello: propose change for #${issue.number} "${issue.title.slice(0, 80)}"`,
+    input: (feedback) => buildPrompt(issue, ctx, feedback),
+    leakCheck: checkSecrets,
+    gate: (proposal) => claimVsEvidenceGate(proposal, { protectedPaths: [".github"] }),
+    record: async (tx, op, proposal) => {
+      checkpoint.accepted = { ...op, proposal };
+      await updateRun(tx, run, { stage: "publish", checkpoint });
+    },
+  });
+  if (outcome.kind === "stopped") return block(deps, job, run, storyRef, { ...stopQuestion(outcome.stop.type, issue.number, config), ...outcome.stop });
+  if (outcome.kind === "wait") {
+    log("run paused", { storyRef, reason: outcome.reason });
+    await pauseRun(db, run, checkpoint);
+    await clearInProgress(deps, job);
+    return;
+  }
+  return publish(deps, job, run, { operationId: outcome.operationId, model: outcome.model, proposal: outcome.value });
+}
 
-    if (history.crashes >= MAX_CRASHES) {
-      return block(deps, job, run, storyRef, {
-        type: "runtime_failure",
-        question: `The agent runtime failed ${history.crashes} times on #${issue.number}. How should we proceed?`,
+function stopQuestion(type: StepStop["type"], issue: number, config: Config): Pick<BlockReason, "question" | "options" | "recommendation"> {
+  switch (type) {
+    case "runtime_failure":
+      return {
+        question: `The agent runtime failed ${MAX_CRASHES} times on #${issue}. How should we proceed?`,
         options: [
           { key: "A", label: "Fix the runtime, then retry" },
           { key: "B", label: "Hand to a human engineer" },
         ],
         recommendation: "A",
-        findings: [`The agent runtime crashed or timed out ${history.crashes} times.`],
-        operationId: history.lastOperationId,
-      });
-    }
-
-    const decision = route({
-      category: persona.category,
-      attempt: history.gateFailures + 1,
-      defaultTierOverride: persona.defaultTier,
-    });
-    if (decision.kind === "needs_decision") {
-      return block(deps, job, run, storyRef, {
-        type: "escalation_cap",
-        question: `Hello persona failed ${history.gateFailures} attempts on #${issue.number}. How should we proceed?`,
+      };
+    case "escalation_cap":
+      return {
+        question: `Hello persona failed every attempt on #${issue}. How should we proceed?`,
         options: [
           { key: "A", label: "Approve one Fable attempt" },
           { key: "B", label: "Re-scope or split the issue" },
           { key: "C", label: "Hand to a human engineer" },
         ],
         recommendation: "B",
-        findings: history.feedback,
-        operationId: history.lastOperationId,
-      });
-    }
-
-    // Budgets are checked before every attempt, assuming it spends its whole allowance.
-    const runSpend = await committedForRunUsd(db, run.id);
-    if (exceeds(runSpend, persona.budgetUsd, config.HEPH_RUN_BUDGET_USD)) {
-      return block(deps, job, run, storyRef, {
-        type: "budget",
-        question: `Another attempt on #${issue.number} could exceed its $${config.HEPH_RUN_BUDGET_USD} run budget. How should we proceed?`,
+      };
+    case "budget":
+      return {
+        question: `Another attempt on #${issue} could exceed its $${config.HEPH_RUN_BUDGET_USD} run budget. How should we proceed?`,
         options: [
           { key: "A", label: "Raise the budget" },
           { key: "B", label: "Re-scope or split the issue" },
           { key: "C", label: "Stop" },
         ],
         recommendation: "B",
-        findings: [`Run budget: $${runSpend.toFixed(4)} committed of $${config.HEPH_RUN_BUDGET_USD}.`, ...history.feedback],
-        operationId: history.lastOperationId,
-      });
-    }
-    const hold = await holdReason(deps, repo);
-    const placement: Placement = hold ? { kind: "wait", reason: hold } : await placeOperation(deps, repo);
-    if (placement.kind === "wait") {
-      log("run paused", { storyRef, reason: placement.reason });
-      await pauseRun(db, run, checkpoint);
-      await clearInProgress(deps, job);
-      return;
-    }
-    const runtime = deps.runtimes[placement.runtime];
-    if (!runtime) throw new Error(`runtime ${placement.runtime} is not configured`);
-
-    const outcome = await runOperation(deps, {
-      persona,
-      runtime,
-      route: decision,
-      input: buildPrompt(issue, ctx, history.feedback),
-      ledger: {
-        workflowRunId: run.id,
-        storyRef,
-        repo,
-        description: `hello: propose change for #${issue.number} "${issue.title.slice(0, 80)}"`,
-        attempt: history.attempts + 1,
-        parentOperationId: history.lastOperationId,
-      },
-      leakCheck: checkSecrets,
-      gate: (proposal) => claimVsEvidenceGate(proposal, { protectedPaths: [".github"] }),
-    });
-    if (outcome.kind !== "passed") continue;
-
-    const accepted = { operationId: outcome.operationId, model: decision.model, proposal: outcome.value };
-    checkpoint.accepted = accepted;
-    await updateRun(db, run, { stage: "publish", checkpoint });
-    return publish(deps, job, run, accepted);
+      };
   }
 }
 
@@ -340,21 +282,6 @@ async function recover(deps: HelloDeps, job: HelloJob, run: ClaimedRun, storyRef
   }
 }
 
-/** Why no new operation may start right now, or null. */
-async function holdReason(deps: HelloDeps, repo: string): Promise<string | null> {
-  const { db, config, persona } = deps;
-  const today = await committedTodayUsd(db);
-  if (exceeds(today, persona.budgetUsd, config.HEPH_DAILY_BUDGET_USD)) {
-    return `daily budget: $${today.toFixed(4)} committed of $${config.HEPH_DAILY_BUDGET_USD}`;
-  }
-  const placement = await placeOperation(deps, repo);
-  return placement.kind === "wait" ? placement.reason : null;
-}
-
-function exceeds(committed: number, next: number, limit: number): boolean {
-  return committed + next > limit + 1e-9;
-}
-
 /** Labels are only a hint to people; the database decides what is live. */
 async function clearInProgress({ github, log }: HelloDeps, { repo, issue }: HelloJob): Promise<void> {
   await github
@@ -391,21 +318,6 @@ function secretGate(secrets: string[]): (output: string) => GateVerdict {
     }
     return leakGate(output, fingerprints, key);
   };
-}
-
-async function placeOperation(deps: HelloDeps, repo: string) {
-  const local = deps.runtimes.local;
-  return choosePlacement(
-    deps.policy,
-    { persona: deps.persona.name, repo },
-    {
-      localAvailable: local ? await local.available() : false,
-      // Phase 0 does not re-queue; a full fallback wait is configured but treated as elapsed.
-      waitedSeconds: deps.config.HEPH_MAX_LOCAL_WAIT_SECONDS,
-      maxLocalWaitSeconds: deps.config.HEPH_MAX_LOCAL_WAIT_SECONDS,
-      configured: Object.keys(deps.runtimes) as RuntimeKind[],
-    },
-  );
 }
 
 function buildPrompt(issue: Issue, ctx: { readme: string; files: string[] }, feedback: string[]): string {

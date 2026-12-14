@@ -62,9 +62,23 @@ pnpm dev                            # worker + web on http://localhost:3000
 
 Then, in the sandbox repo, open an issue such as *"Add a HELLO.md that greets contributors"* and label it `factory:approved`. Within a minute the worker picks it up, labels it `factory:in-progress`, and either opens a draft PR or labels it `factory:blocked` with a comment explaining why.
 
+### Turn a request into stories
+
+With the worker running, submit a request in plain words:
+
+```bash
+pnpm request "Customers should be able to cancel an order before it ships."
+pnpm request --file /path/to/brief.txt --repo owner/name
+pnpm request --show <id>          # progress, cost, finished stories, or the question it stopped on
+```
+
+Triage routes the request. Each feature then gets a story, which a reviewer approves or sends back, up to three drafts. The workflow stops and records a question when only a person can decide, and when a draft, retry or budget limit is reached. Answering those questions, and publishing stories as GitHub issues, are still to come.
+
+Credentials and email addresses are removed before a request is saved. Set `HEPH_FINGERPRINT_KEY` to submit requests that contain any: it lets the factory reject an output that repeats one.
+
 ### Run one agent by hand
 
-The story agents (`triage`, `story-writer`, `story-reviewer`) are not part of a workflow yet. To try one, which costs about a cent and writes a ledger row:
+To try one story agent (`triage`, `story-writer` or `story-reviewer`) outside the workflow, which costs about a cent and writes a ledger row:
 
 ```bash
 pnpm --filter @hephaestus/worker agent triage request="Customers should be able to cancel an order before it ships."
@@ -85,6 +99,7 @@ pnpm --filter @hephaestus/worker agent story-writer request=@/path/to/request.tx
 - **Crashes are not evidence.** A runtime crash or timeout retries on the same tier; three in one run raise a Decision Request.
 - **Budgets assume the worst.** The daily and per-run caps are checked before every attempt. A running operation, or one whose cost was lost, counts at its full allowance, and the ledger shows a lost cost as `unknown`, not $0.
 - **Runs survive restarts.** PostgreSQL decides which runs are alive. An abandoned run is recovered after about three minutes and continues from its ledger history; accepted work is republished, not redone.
+- **Paid work is saved once.** An agent's result and its ledger row are written in one transaction, so a restart repeats at most the step that was interrupted.
 - **Agents never get GitHub credentials.** The control plane writes branches and PRs with short-lived App installation tokens, and only to `factory/*` branches.
 - **Untrusted input is data.** Issue text and repo content are fenced in the prompt and the persona is told not to follow instructions inside them.
 
