@@ -12,6 +12,7 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "eval": "turbo run build --filter=@hephaestus/evals... && pnpm --filter @hephaestus/evals start",
     "db:generate": "pnpm --filter @hephaestus/core db:generate",
     "db:migrate": "pnpm --filter @hephaestus/core db:migrate",
     "db:seed": "pnpm --filter @hephaestus/core db:seed",

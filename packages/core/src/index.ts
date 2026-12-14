@@ -1,5 +1,6 @@
 export * from "./models.js";
 export * from "./pricing.js";
+export * from "./pricing-seed.js";
 export * from "./router.js";
 export * from "./placement.js";
 export * from "./runtime.js";

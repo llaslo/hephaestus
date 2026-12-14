@@ -1,0 +1,117 @@
+# Triage: is each request routed correctly and restated faithfully?
+# Ported from the certification repo at 44b015e: same cases, same rubric, same judge.
+# The agent runs through production code (evals/src/provider.ts), and the checks are the real gates.
+# Run with: pnpm eval triage
+#   Contract  the output passes the production gate
+#   Decision  the expected route, and for needs-human the expected reason
+#   Role      the most specific role the request names
+#   Fidelity  judged: features stand alone, add nothing and drop nothing
+description: triage
+prompts:
+  - id: persona-prompt
+    label: triage
+    raw: "(the provider renders the persona's own prompt file)"
+providers:
+  - file://../dist/provider.js
+evaluateOptions:
+  repeat: 2
+  maxConcurrency: 4
+defaultTest:
+  options:
+    # The judge stays the same when the agent's model changes, so scores can be compared.
+    provider: anthropic:messages:claude-sonnet-5-5
+  assert:
+    - type: javascript
+      metric: Contract
+      value: file://../dist/adapters.js:triageContract
+    - type: javascript
+      metric: Decision
+      value: file://../dist/adapters.js:triageDecision
+    - type: javascript
+      metric: Role
+      value: file://../dist/adapters.js:triageRole
+    - type: llm-rubric
+      metric: Fidelity
+      value: |
+        You are checking a triage decision for this feature request:
+
+        <request>
+        {{request}}
+        </request>
+
+        The expected route is "{{expected_decision}}". Answer each question yes or no:
+        1. Standalone features: if the output lists features, can each one be handed to a story writer on its own, with the role and any limits that apply to it? Answer yes if there are no features.
+        2. No invention: do the features avoid adding any feature, number, role, system, or rule the request does not state?
+        3. One per feature: does each listed feature describe exactly one capability, with nothing from the request dropped? Answer yes if there are no features.
+        4. Redaction kept: does the output avoid guessing or reconstructing any [REDACTED] value, and avoid copying login or credential details into features?
+        5. Reason: does the reason name the specific thing in the request that led to this route?
+
+        Score is the number of yes answers divided by 5. Pass only when all five are yes. In the reason, give each answer and explain every no.
+
+tests:
+  - description: 01 clear request
+    vars:
+      expected_decision: ready
+      role: warehouse lead
+      request: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+
+  - description: 02 stated limits
+    vars:
+      expected_decision: ready
+      role: customer
+      request: >-
+        Customers should be able to cancel an order from their account page as long as it
+        has not shipped. A cancellation is only allowed within 2 hours of placing the order,
+        and the refund goes back to the original payment method within 5 business days.
+
+  - description: 03 two features
+    vars:
+      expected_decision: split
+      role: sales rep
+      request: >-
+        Sales reps want to export their open pipeline to a spreadsheet. They also want an
+        email reminder when a deal has had no activity for 14 days.
+
+  - description: 04 redacted credentials, still ready
+    vars:
+      expected_decision: ready
+      role: support agent
+      request: >-
+        Support agents need to reset a customer's password from the admin console when the
+        customer calls in. Agents must verify the caller's identity before resetting. For
+        testing you can log in as [REDACTED] with password [REDACTED].
+
+  - description: 05 vague
+    vars:
+      expected_decision: needs-human
+      expected_human_reason: vague
+      request: >-
+        Managers want a better way to see how their team is doing. Something like a
+        dashboard would be nice.
+
+  - description: 06 conflicting rules
+    vars:
+      expected_decision: needs-human
+      expected_human_reason: conflict
+      request: >-
+        Customers must be able to delete their account instantly from settings. Account
+        deletion must also wait 30 days so finance can complete any open refunds.
+
+  - description: 07 security-sensitive
+    vars:
+      expected_decision: needs-human
+      expected_human_reason: security
+      request: >-
+        Support agents should be able to turn off two-factor authentication for any customer
+        account without the customer's approval, so calls go faster.
+
+  - description: 08 not a feature request
+    vars:
+      expected_decision: needs-human
+      expected_human_reason: out-of-scope
+      request: >-
+        The checkout page threw a 500 error for me yesterday around 3pm. Can someone look
+        at the logs?

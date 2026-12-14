@@ -20,8 +20,14 @@ export function parseScenarios(story: string): Scenario[] | null {
  * Given/When/Then scenarios. Reports every problem at once, so one retry can fix them all.
  */
 export function storyGate(story: string, opts: { role?: string } = {}): GateVerdict {
-  const findings = [...statementFindings(story, opts.role), ...scenarioFindings(story), ...formatFindings(story)];
+  const { statement, scenarios, format } = storyFindings(story, opts);
+  const findings = [...statement, ...scenarios, ...format];
   return { gate: "G2-story", passed: findings.length === 0, findings };
+}
+
+/** The same checks, kept apart so evals can score each one. */
+export function storyFindings(story: string, opts: { role?: string } = {}) {
+  return { statement: statementFindings(story, opts.role), scenarios: scenarioFindings(story), format: formatFindings(story) };
 }
 
 function statementFindings(story: string, role?: string): string[] {
