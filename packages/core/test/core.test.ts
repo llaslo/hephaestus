@@ -3,6 +3,7 @@ import {
   tokenCostUsd,
   centsStringToUsd,
   priceAt,
+  refineProviderCostUsd,
   sessionRuntimeCostUsd,
   route,
   choosePlacement,
@@ -35,6 +36,13 @@ describe("pricing", () => {
 
   it("converts Managed Agents cents strings", () => {
     expect(centsStringToUsd("187")).toBe(1.87);
+  });
+
+  it("fills in the fraction of a whole-cent provider cost, within one cent", () => {
+    expect(refineProviderCostUsd(0, 0.000768)).toBe(0.000768); // rounded down to nothing
+    expect(refineProviderCostUsd(0.03, 0.034)).toBe(0.034);
+    expect(refineProviderCostUsd(0.03, 0.02)).toBe(0.03); // never below the provider
+    expect(refineProviderCostUsd(0.03, 0.15)).toBe(0.04); // our figure is far off: cap it
   });
 
   it("charges $0.08 per session-hour", () => {

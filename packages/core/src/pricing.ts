@@ -1,7 +1,8 @@
 /**
  * Cost computation from token usage. Prices are USD per million tokens.
- * Managed Agents sessions report their own `list_cost`, which is authoritative;
- * this computation is used for local/Actions runtimes and as a cross-check.
+ * Managed Agents sessions report their own `list_cost`, which is authoritative but only to the
+ * cent; this computation fills in the fraction (see `refineProviderCostUsd`) and is the only
+ * source of cost for local/Actions runtimes.
  */
 
 export interface Usage {
@@ -85,6 +86,16 @@ export function centsStringToUsd(cents: string): number {
   const n = Number(cents);
   if (!Number.isFinite(n)) throw new Error(`Bad cents value: ${cents}`);
   return round6(n / 100);
+}
+
+/**
+ * A provider cost in whole cents reads $0.00 for a cheap operation, which would then never count
+ * against a budget. Use our own calculation for the fraction, but never go below the provider's
+ * figure or more than a cent above it: our figure can be far too high, because it applies
+ * long-context pricing to a session's total tokens instead of to each request.
+ */
+export function refineProviderCostUsd(providerUsd: number, calculatedUsd: number): number {
+  return round6(Math.min(Math.max(providerUsd, calculatedUsd), providerUsd + 0.01));
 }
 
 export function round6(n: number): number {
