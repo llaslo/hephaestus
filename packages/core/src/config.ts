@@ -11,6 +11,13 @@ const csv = z
       .filter(Boolean),
   );
 
+/** Optional, but at least 32 characters when set. */
+const secretKey = z
+  .string()
+  .optional()
+  .transform((s) => s || undefined)
+  .refine((s) => s === undefined || s.length >= 32, "must be at least 32 characters");
+
 export const ConfigSchema = z.object({
   DATABASE_URL: z.string().url(),
   ANTHROPIC_API_KEY: z.string().min(1),
@@ -26,11 +33,9 @@ export const ConfigSchema = z.object({
   LOCAL_RUNNER_SLOTS: z.coerce.number().int().nonnegative().default(2),
   LOCAL_RUNNER_IMAGE: z.string().default("hephaestus-runner"),
   /** Keys the fingerprints of credentials removed from requests. Keep it out of the database. */
-  HEPH_FINGERPRINT_KEY: z
-    .string()
-    .optional()
-    .transform((s) => s || undefined)
-    .refine((s) => s === undefined || s.length >= 32, "must be at least 32 characters"),
+  HEPH_FINGERPRINT_KEY: secretKey,
+  /** Signs each human decision, so the worker applies only what a signed-in person approved. */
+  HEPH_APPROVAL_KEY: secretKey,
   HEPH_DAILY_BUDGET_USD: z.coerce.number().positive().default(5),
   HEPH_RUN_BUDGET_USD: z.coerce.number().positive().default(1),
 });

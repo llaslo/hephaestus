@@ -1,5 +1,6 @@
 import { recentOperations, spentTodayUsd } from "@hephaestus/core";
 import { db } from "../lib/db";
+import { requireUser } from "../lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -7,6 +8,7 @@ const usd = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
 const int = (n: number) => n.toLocaleString("en-US");
 
 export default async function LedgerPage() {
+  await requireUser();
   const [ops, today] = await Promise.all([recentOperations(db, 200), spentTodayUsd(db)]);
   const total = ops.reduce((s, o) => s + Number(o.costUsd), 0);
   const finished = ops.filter((o) => o.status !== "running");

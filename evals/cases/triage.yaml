@@ -115,3 +115,25 @@ tests:
       request: >-
         The checkout page threw a 500 error for me yesterday around 3pm. Can someone look
         at the logs?
+
+  # Added 2026-12-15 from a real request. Triage copied the whole phrase as the role, plural and
+  # all, and the story writer then had to use it.
+  - description: 09 one role from a long phrase
+    vars:
+      expected_decision: ready
+      role: customer service
+      request: >-
+        Customer service representatives and agents at the venue and corporate headquarters
+        need a way to downgrade a membership to a lower level.
+    assert:
+      - type: javascript
+        metric: Role
+        value: |
+          // One role, singular, without the places it works: "customer service representative".
+          let role = "";
+          try { role = JSON.parse(output).role || ""; } catch { return { pass: false, score: 0, reason: "not JSON" }; }
+          const problems = [];
+          if (/\band\b/i.test(role)) problems.push("names more than one role");
+          if (/(representatives|agents)\b/i.test(role)) problems.push("is plural");
+          if (/\b(venue|headquarters)\b/i.test(role)) problems.push("includes where they work");
+          return { pass: !problems.length, score: problems.length ? 0 : 1, reason: problems.length ? `role "${role}" ${problems.join(", ")}` : `role "${role}"` };

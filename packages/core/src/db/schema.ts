@@ -10,6 +10,7 @@ import {
   numeric,
   timestamp,
   jsonb,
+  bigint,
   boolean,
   check,
   index,
@@ -75,8 +76,36 @@ export const stories = pgTable(
   (t) => [uniqueIndex("stories_ref_uq").on(t.ref)],
 );
 
+/** Someone who has signed in to the web app. Access is decided by the allow-list on every request. */
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    githubId: bigint("github_id", { mode: "number" }).notNull(),
+    login: text("login").notNull(),
+    name: text("name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSignedInAt: timestamp("last_signed_in_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("users_github_id_uq").on(t.githubId)],
+);
+
+/** A signed-in browser. Only a hash of the cookie is stored, so a copy of this table signs no one in. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tokenSha256: text("token_sha256").notNull(),
+    userId: uuid("user_id").notNull().references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("sessions_token_uq").on(t.tokenSha256)],
+);
+
 /** open: waiting for a worker, or being worked on. The run says which. */
-export const requestStatusEnum = pgEnum("request_status", ["open", "stories_ready", "needs_human"]);
+export const requestStatusEnum = pgEnum("request_status", ["open", "stories_ready", "needs_human", "rejected"]);
 
 /** Something a person asked for, before it is a story. Credentials are removed before it is stored. */
 export const requests = pgTable(
@@ -210,11 +239,14 @@ export const storyDrafts = pgTable(
     role: text("role").notNull(),
     feature: text("feature").notNull(),
     body: text("body").notNull(),
-    writerOperationId: uuid("writer_operation_id").notNull().references(() => operations.id),
+    /** Null for a story a person wrote or edited. */
+    writerOperationId: uuid("writer_operation_id").references(() => operations.id),
     /** Null until the draft has been reviewed. */
     review: jsonb("review").$type<StoryReview>(),
     reviewOperationId: uuid("review_operation_id").references(() => operations.id),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
+    /** Set when a person approved the story, rather than the reviewer. */
+    approvedByUserId: uuid("approved_by_user_id").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("story_drafts_round_uq").on(t.workflowRunId, t.featureIndex, t.round), index("story_drafts_request_idx").on(t.requestId)],
@@ -236,6 +268,13 @@ export const decisionRequests = pgTable("decision_requests", {
   status: decisionStatusEnum("status").notNull().default("open"),
   decision: text("decision"),
   decidedBy: text("decided_by"),
+  decidedByUserId: uuid("decided_by_user_id").references(() => users.id),
+  /** What the person decided, exactly as the worker will apply it. */
+  payload: jsonb("payload").$type<Record<string, unknown>>(),
+  /** HMAC over the decision, its author and its payload, made with HEPH_APPROVAL_KEY. */
+  signature: text("signature"),
+  /** Set when a worker applied the decision. A decision is applied once. */
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
   slaHours: integer("sla_hours").notNull().default(24),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
@@ -251,6 +290,8 @@ export const budgets = pgTable("budgets", {
 export type Operation = typeof operations.$inferSelect;
 export type NewOperation = typeof operations.$inferInsert;
 export type Story = typeof stories.$inferSelect;
+export type User = typeof users.$inferSelect;
+export type DecisionRequest = typeof decisionRequests.$inferSelect;
 export type Request = typeof requests.$inferSelect;
 export type StoryDraft = typeof storyDrafts.$inferSelect;
 export type ModelPricing = typeof modelPricing.$inferSelect;

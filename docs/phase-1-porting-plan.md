@@ -140,7 +140,7 @@ Test writer and test review prompts, `checkTests`, `checkTestReview`, and their 
 | 3 | Output kinds, prompt files, `messages` runtime | Each ported agent runs once and writes a correct ledger row |
 | 4 | Evals for the three ported agents | Each suite scores 95% or higher on Sonnet |
 | 5 | Migrations and the requirement-to-story flow | Scripted tests cover ready, split, revise, escalate, leak and budget stop |
-| 6 | Sign-in, Decision Inbox, resume | Altered, reused, unfinished or unauthorized decisions are refused; a restart does not lose a paused run |
+| 6 | Sign-in, Decision Inbox, resume; stories with TBD ask a person (done) | Altered, reused, unfinished or unauthorized decisions are refused; a restart does not lose a paused run |
 | 7 | Intake Analyst, Requirements Auditor, G1, PRD pages and their evals | A brief becomes an approved PRD; both suites score 95% or higher |
 | 8 | G2, publishing and end-to-end evals | See exit criteria |
 | 9 | Haiku comparison | Each agent's default tier is set from eval results |

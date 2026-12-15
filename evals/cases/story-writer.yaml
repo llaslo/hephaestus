@@ -173,3 +173,30 @@ tests:
           const names = (output.match(/^\s*\**Scenario:.*$/gm) || []).join(' | ');
           const bad = /access|navigat/i.test(names);
           return { pass: !bad, score: bad ? 0 : 1, reason: bad ? `Navigation/access scenario still present: ${names}` : 'Invented scenario removed' };
+
+  # Added 2026-12-15 from a real request: the feature as triage restated it. The story used the
+  # whole phrase as its role, and its reason only repeated the action.
+  - description: 10 one role and a real reason
+    vars:
+      role: customer service
+      request: >-
+        As a customer service representative or agent at the venue or corporate headquarters,
+        I need a way to downgrade a membership to a lower level.
+    assert:
+      - type: javascript
+        metric: Story
+        value: |
+          const line = output.split('\n').map((l) => l.replace(/\*/g, '').trim()).find((l) => /^As an? /i.test(l)) || '';
+          const role = (/^As an? ([^,]+),/i.exec(line) || [])[1] || '';
+          const problems = [];
+          if (/\b(and|or)\b/i.test(role)) problems.push('names more than one role');
+          if (/(representatives|agents)\b/i.test(role)) problems.push('is plural');
+          if (/^[A-Z]/.test(role)) problems.push('starts with a capital letter mid-sentence');
+          return { pass: !problems.length, score: problems.length ? 0 : 1, reason: problems.length ? `role "${role}" ${problems.join(', ')}` : `role "${role}"` };
+      - type: llm-rubric
+        metric: Fidelity
+        value: |
+          Here is a user story. Answer one question yes or no: does the "so that" clause of its
+          story statement state a benefit to someone, rather than restating the action itself
+          (for example "so that the membership is moved to the lower level")? Pass only on yes,
+          and quote the clause in the reason.
