@@ -78,9 +78,11 @@ Triage routes the request. Each feature then gets a story, which a reviewer appr
 
 Open http://127.0.0.1:3000/decisions and sign in with GitHub. For each question you can reject the request, continue (when the factory itself stopped, such as a budget limit), or correct it: set the role and features, and keep, edit or clear each story. A story you leave in place is approved as written, by you; a cleared one is written and reviewed again.
 
-Every answer is signed with `HEPH_APPROVAL_KEY` and applied once. The worker checks the signature before acting, and asks again if an answer was changed after it was given.
+Every answer is signed with `HEPH_APPROVAL_KEY` and applied once. The worker checks the signature before acting, and asks again if an answer was changed after it was given or its author has since been taken off the allow-list.
 
 Sign-in setup, in the GitHub App's settings: set the **Callback URL** to `http://127.0.0.1:3000/auth/callback`, copy the **Client ID**, and generate a **client secret**. Put them in `.env.local` with `HEPH_ALLOWED_GITHUB_USERS` and `HEPH_APPROVAL_KEY` (see `.env.example`). Open the app at `127.0.0.1`, not `localhost`, or the sign-in cookie will not match.
+
+List people in `HEPH_ALLOWED_GITHUB_USERS` as account ID and username, such as `12345:alice`. Find the ID at `https://api.github.com/users/USERNAME`. Only the ID is checked, because someone else can claim a username its owner gave up. **Restart `pnpm dev` after changing the list**: until then, someone you removed keeps their access.
 
 Credentials and email addresses are removed before a request is saved. Set `HEPH_FINGERPRINT_KEY` to submit requests that contain any: it lets the factory reject an output that repeats one.
 
@@ -109,7 +111,7 @@ pnpm --filter @hephaestus/worker agent story-writer request=@/path/to/request.tx
 - **Runs survive restarts.** PostgreSQL decides which runs are alive. An abandoned run is recovered after about three minutes and continues from its ledger history; accepted work is republished, not redone.
 - **Paid work is saved once.** An agent's result and its ledger row are written in one transaction, so a restart repeats at most the step that was interrupted.
 - **Agents never get GitHub credentials.** The control plane writes branches and PRs with short-lived App installation tokens, and only to `factory/*` branches.
-- **People decide, provably.** Only allow-listed GitHub users can sign in. Sessions are stored as hashes, and each decision records who made it and is signed, so it cannot be altered or reused.
+- **People decide, provably.** Only allow-listed GitHub users can sign in. Sessions are stored as hashes, and each decision records who made it and is signed, so the worker refuses one whose content or author was changed. This does not stop someone who can already write to the database: they could still replay an old answer or create a session. Closing that gap is on the [before hosting](docs/phase-1-porting-plan.md#before-hosting) list.
 - **Untrusted input is data.** Issue text and repo content are fenced in the prompt and the persona is told not to follow instructions inside them.
 
 ## Testing

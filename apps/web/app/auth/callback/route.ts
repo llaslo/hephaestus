@@ -6,7 +6,11 @@ import { db } from "../../../lib/db";
 import { webEnv } from "../../../lib/env";
 import { SESSION_COOKIE, SIGN_IN_COOKIE } from "../../../lib/session";
 
-const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+/** Compares bytes: two strings of equal length can differ in bytes, and timingSafeEqual throws on that. */
+function same(a: string, b: string): boolean {
+  const [x, y] = [Buffer.from(a), Buffer.from(b)];
+  return x.length === y.length && timingSafeEqual(x, y);
+}
 
 export async function GET(req: NextRequest) {
   const env = webEnv();
@@ -26,11 +30,14 @@ export async function GET(req: NextRequest) {
       code,
       verifier,
     });
-    const { token } = await signIn(db, github, env.allowed);
+    const { token } = await signIn(db, github, env.allowed, jar.get(SESSION_COOKIE)?.value);
     jar.set(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: env.secureCookies, path: "/", maxAge: SESSION_DAYS * 86_400 });
     return NextResponse.redirect(`${env.publicUrl}/decisions`);
   } catch (err) {
-    if (err instanceof NotAllowedError) return fail("denied");
+    if (err instanceof NotAllowedError) {
+      console.warn(`sign-in refused: ${err.message}`); // names the entry to add, if they should be let in
+      return fail("denied");
+    }
     console.error("sign-in failed", err instanceof Error ? err.message : err);
     return fail("failed");
   }

@@ -3,12 +3,16 @@ import { describe, expect, it } from "vitest";
 import { allowList, githubAuthorizeUrl, githubIdentity, isAllowed } from "../src/index.js";
 
 describe("allow-list", () => {
-  it("matches logins without regard to case, and lets no one in when empty", () => {
-    const allowed = allowList(" Llaslo , other ");
-    expect(isAllowed(allowed, "llaslo")).toBe(true);
-    expect(isAllowed(allowed, "LLASLO")).toBe(true);
-    expect(isAllowed(allowed, "llaslo2")).toBe(false);
+  it("matches account IDs, and lets no one in when empty", () => {
+    const allowed = allowList(" 12345:alice , 678 ");
+    expect([12345, 678, 1234].map((id) => isAllowed(allowed, id))).toEqual([true, true, false]);
     expect(allowList("").size + allowList(undefined).size).toBe(0);
+  });
+});
+
+describe("allow-list entries", () => {
+  it.each(["alice", "alice:12345", "0:alice", "12345:", "12345 alice", "1e3:alice", "12345:a:b"])("refuses %j, which has no clear account ID", (entry) => {
+    expect(() => allowList(`1:ok,${entry}`)).toThrow("such as 12345:alice");
   });
 });
 
@@ -44,5 +48,18 @@ describe("GitHub sign-in", () => {
   it("fails on a refused code or an unreadable user", async () => {
     await expect(githubIdentity(args, fake({ error: "bad_verification_code" }, {}).impl)).rejects.toThrow("bad_verification_code");
     await expect(githubIdentity(args, fake({ access_token: "t" }, { message: "nope" }, 401).impl)).rejects.toThrow("401");
+  });
+
+  it("fails on an error page instead of JSON", async () => {
+    const page = (async () => new Response("<html>Unicorn!</html>", { status: 502 })) as unknown as typeof fetch;
+    await expect(githubIdentity(args, page)).rejects.toThrow("GitHub sign-in failed: 502");
+  });
+
+  it.each(["access_token", "api.github.com"])("gives up when GitHub does not answer (%s)", async (slow) => {
+    const impl = ((url: string, init?: RequestInit) =>
+      url.includes(slow)
+        ? new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)))
+        : Promise.resolve(Response.json({ access_token: "t" }))) as unknown as typeof fetch;
+    await expect(githubIdentity(args, impl, 20)).rejects.toMatchObject({ name: "TimeoutError" });
   });
 });

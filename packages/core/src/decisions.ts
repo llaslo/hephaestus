@@ -2,10 +2,10 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./db/client.js";
-import { decisionRequests, requests, storyDrafts, workflowRuns, type DecisionRequest, type User } from "./db/schema.js";
+import { decisionRequests, requests, storyDrafts, users, workflowRuns, type DecisionRequest, type User } from "./db/schema.js";
 import { findSecrets, REDACTED } from "./gates/secrets.js";
 import { storyGate } from "./gates/story.js";
-import { isAllowed } from "./auth.js";
+import { isAllowed, type AllowList } from "./auth.js";
 
 /** Stops caused by the factory rather than by what the request says. "Continue" fits only these. */
 export const OPERATIONAL_STOPS: ReadonlySet<string> = new Set(["runtime_failure", "budget", "internal_error", "escalation_cap"]);
@@ -50,6 +50,9 @@ export function decisionProblems(ask: Pick<DecisionRequest, "type">, raw: unknow
   return problems;
 }
 
+/** IDs arrive from URLs and forms; PostgreSQL throws on one that is not a UUID. */
+const isId = (id: string) => z.uuid().safeParse(id).success;
+
 const canonical = (v: unknown): string =>
   Array.isArray(v)
     ? `[${v.map(canonical).join(",")}]`
@@ -76,11 +79,12 @@ function verify(key: string, d: DecisionRequest): boolean {
  */
 export async function decide(
   db: Db,
-  args: { decisionId: string; user: User; payload: unknown; key: string | undefined; allowed: Set<string> },
+  args: { decisionId: string; user: User; payload: unknown; key: string | undefined; allowed: AllowList },
 ): Promise<DecisionPayload> {
   const { user, key } = args;
   if (!key) throw new DecisionError("Decisions are switched off: HEPH_APPROVAL_KEY is not set.");
-  if (!isAllowed(args.allowed, user.login)) throw new DecisionError(`${user.login} may not make decisions.`);
+  if (!isAllowed(args.allowed, user.githubId)) throw new DecisionError(`${user.login} may not make decisions.`);
+  if (!isId(args.decisionId)) throw new DecisionError("No such question.");
   return db.transaction(async (tx) => {
     const [ask] = await tx.select().from(decisionRequests).where(eq(decisionRequests.id, args.decisionId)).for("update");
     if (!ask?.requestId) throw new DecisionError("No such question.");
@@ -112,10 +116,10 @@ export async function decide(
 
 /**
  * Turn a request's decided, unused answer into a queued run the worker can claim. Applied once:
- * the answer is marked used in the same transaction. An answer whose signature or content is not
- * valid is refused, and the question is asked again.
+ * the answer is marked used in the same transaction. An answer is refused, and the question asked
+ * again, if its signature or content is not valid or its author has since left the allow-list.
  */
-export async function applyDecision(db: Db, requestId: string, key: string | undefined): Promise<"applied" | "none" | "refused"> {
+export async function applyDecision(db: Db, requestId: string, key: string | undefined, allowed: AllowList): Promise<"applied" | "none" | "refused"> {
   return db.transaction(async (tx) => {
     const [ask] = await tx
       .select()
@@ -126,9 +130,11 @@ export async function applyDecision(db: Db, requestId: string, key: string | und
       .for("update");
     if (!ask) return "none";
     const payload = DecisionPayloadSchema.safeParse(ask.payload);
-    if (!key || !verify(key, ask) || !payload.success || decisionProblems(ask, ask.payload).length) {
-      // Possibly altered since it was signed: never act on it. Ask again instead.
-      await tx.update(decisionRequests).set({ status: "withdrawn", consumedAt: new Date(), decision: "refused: signature or content invalid" }).where(eq(decisionRequests.id, ask.id));
+    const [author] = ask.decidedByUserId ? await tx.select().from(users).where(eq(users.id, ask.decidedByUserId)) : [];
+    const valid = key && verify(key, ask) && payload.success && !decisionProblems(ask, ask.payload).length;
+    if (!valid || !author || !isAllowed(allowed, author.githubId)) {
+      // Possibly altered since it was signed, or no longer its author's to make: never act on it. Ask again instead.
+      await tx.update(decisionRequests).set({ status: "withdrawn", consumedAt: new Date(), decision: valid ? "refused: no longer on the allow-list" : "refused: signature or content invalid" }).where(eq(decisionRequests.id, ask.id));
       const { id: _id, status: _s, decision: _d, decidedBy: _b, decidedByUserId: _u, payload: _p, signature: _g, decidedAt: _a, consumedAt: _c, createdAt: _t, ...question } = ask;
       await tx.insert(decisionRequests).values({ ...question, status: "open" });
       await tx.update(requests).set({ status: "needs_human", updatedAt: new Date() }).where(eq(requests.id, requestId));
@@ -142,7 +148,8 @@ export async function applyDecision(db: Db, requestId: string, key: string | und
     if (p.action === "reject") return "none";
 
     // A fresh run, so attempts and the run budget start again. Earlier work is carried over.
-    const decidedBy = { userId: ask.decidedByUserId!, login: ask.decidedBy! };
+    // The name comes from the account the signature covers, not from the unsigned `decidedBy` column.
+    const decidedBy = { userId: author.id, login: author.login };
     const checkpoint =
       p.action === "continue"
         ? { ...old.checkpoint, errors: 0, decisionId: ask.id }
@@ -191,6 +198,7 @@ export function openQuestions(stories: { featureIndex: number; body: string }[])
 
 /** Everything the inbox shows for one question. */
 export async function decisionView(db: Db, decisionId: string) {
+  if (!isId(decisionId)) return null;
   const [ask] = await db.select().from(decisionRequests).where(eq(decisionRequests.id, decisionId));
   if (!ask?.requestId) return null;
   const [request] = await db.select().from(requests).where(eq(requests.id, ask.requestId));

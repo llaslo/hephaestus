@@ -51,6 +51,18 @@ Phase 1 still runs locally, but nothing in it should assume that:
 
 Choosing a host, deployment, GitHub webhooks and multi-tenant access are separate work after Phase 1.
 
+### Before hosting
+
+From the security review of sign-in (GitHub PR 7). None of these is needed while the app is reachable only from `127.0.0.1`.
+
+- [ ] Keep the allow-list in the database, or add a command to revoke access, so removing someone needs no restart.
+- [ ] Protect against someone with write access to the database: key the session hashes with a secret, and allow only one run per decision so an old answer cannot be replayed.
+- [ ] Limit how often one client can try to sign in or submit an answer.
+- [ ] Use a `__Host-` session cookie and send `Strict-Transport-Security`.
+- [ ] Delete expired sessions.
+- [ ] Check how the host's proxy sets `x-forwarded-host`, which Next.js trusts when it checks where a form came from.
+- [ ] Review the GitHub App's settings, and repeat the security review against the hosted setup.
+
 ## Step 0: fix the foundation first
 
 | Problem | Where | Fix |

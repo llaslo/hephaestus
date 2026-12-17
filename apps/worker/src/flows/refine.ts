@@ -83,9 +83,9 @@ export async function runRefine(deps: RefineDeps, requestId: string): Promise<vo
   const [request] = await db.select().from(schema.requests).where(eq(schema.requests.id, requestId));
   if (!request || request.status !== "open") return;
   // A person's answer becomes a fresh queued run, which the claim below picks up.
-  const applied = await applyDecision(db, requestId, deps.config.HEPH_APPROVAL_KEY);
+  const applied = await applyDecision(db, requestId, deps.config.HEPH_APPROVAL_KEY, deps.config.HEPH_ALLOWED_GITHUB_USERS);
   if (applied === "refused") {
-    log("decision refused: its signature or content is not valid, so the question was asked again", { storyRef: `request:${requestId}` });
+    log("decision refused: its signature or content is not valid, or its author is not on the allow-list, so the question was asked again", { storyRef: `request:${requestId}` });
     return;
   }
   if (applied === "applied") log("decision applied", { storyRef: `request:${requestId}` });

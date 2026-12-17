@@ -18,7 +18,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <section className="narrow">
       <h1>Sign in</h1>
       <p className="muted">Hephaestus uses your GitHub account. Only people on its allow-list can sign in.</p>
-      {error && <p className="error">{ERRORS[error] ?? ERRORS.failed}</p>}
+      {error && <p className="error">{Object.hasOwn(ERRORS, error) ? ERRORS[error] : ERRORS.failed}</p>}
       {setUp ? <a className="button" href="/auth/login">Sign in with GitHub</a> : <p className="error">{ERRORS.setup}</p>}
     </section>
   );

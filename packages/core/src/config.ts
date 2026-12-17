@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { allowList } from "./auth.js";
 import { RUNTIMES } from "./placement.js";
 
 const csv = z
@@ -36,6 +37,15 @@ export const ConfigSchema = z.object({
   HEPH_FINGERPRINT_KEY: secretKey,
   /** Signs each human decision, so the worker applies only what a signed-in person approved. */
   HEPH_APPROVAL_KEY: secretKey,
+  /** The worker checks it again before acting on an answer. */
+  HEPH_ALLOWED_GITHUB_USERS: z.string().optional().transform((s, ctx) => {
+    try {
+      return allowList(s);
+    } catch (err) {
+      ctx.addIssue({ code: "custom", message: (err as Error).message.replace(/^\w+: /, "") });
+      return z.NEVER;
+    }
+  }),
   HEPH_DAILY_BUDGET_USD: z.coerce.number().positive().default(5),
   HEPH_RUN_BUDGET_USD: z.coerce.number().positive().default(1),
 });

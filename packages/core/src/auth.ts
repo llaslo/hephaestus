@@ -5,24 +5,45 @@ import { sessions, users, type User } from "./db/schema.js";
 
 export const SESSION_DAYS = 7;
 
-/** HEPH_ALLOWED_GITHUB_USERS: comma-separated GitHub logins. Empty lets no one in. */
-export function allowList(raw: string | undefined): Set<string> {
-  return new Set((raw ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
+/** GitHub account IDs that may sign in. */
+export type AllowList = ReadonlySet<number>;
+
+/**
+ * HEPH_ALLOWED_GITHUB_USERS: comma-separated `id:username`, such as `12345:alice`. Empty lets no one in.
+ * Only the ID is checked. A username can be given up and claimed by someone else, so here it is just a
+ * note for the reader, and an entry without an ID is an error.
+ */
+export function allowList(raw: string | undefined): AllowList {
+  const ids = (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean).map((entry) => {
+    const id = /^([1-9]\d{0,14})(:[a-z\d_-]+)?$/i.exec(entry)?.[1];
+    if (!id) throw new Error(`HEPH_ALLOWED_GITHUB_USERS: "${entry}" must be a GitHub account ID and username, such as 12345:alice`);
+    return Number(id);
+  });
+  return new Set(ids);
 }
 
-export const isAllowed = (allowed: Set<string>, login: string) => allowed.has(login.toLowerCase());
+export const isAllowed = (allowed: AllowList, githubId: number) => allowed.has(githubId);
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const randomToken = () => randomBytes(32).toString("base64url");
 
-/** Record a sign-in and start a session. Returns the value for the session cookie. */
-export async function signIn(db: Db, github: { id: number; login: string; name?: string | null }, allowed: Set<string>) {
-  if (!isAllowed(allowed, github.login)) throw new NotAllowedError(github.login);
+/**
+ * Record a sign-in and start a session. Returns the value for the session cookie.
+ * `previousToken` is the session this browser already had, if any: it ends here.
+ */
+export async function signIn(
+  db: Db,
+  github: { id: number; login: string; name?: string | null },
+  allowed: AllowList,
+  previousToken?: string,
+) {
+  if (!isAllowed(allowed, github.id)) throw new NotAllowedError(github);
   const [user] = await db
     .insert(users)
     .values({ githubId: github.id, login: github.login, name: github.name ?? null })
     .onConflictDoUpdate({ target: users.githubId, set: { login: github.login, name: github.name ?? null, lastSignedInAt: new Date() } })
     .returning();
+  await signOut(db, previousToken);
   const token = randomToken();
   await db.insert(sessions).values({
     tokenSha256: sha256(token),
@@ -34,20 +55,20 @@ export async function signIn(db: Db, github: { id: number; login: string; name?:
 
 export class NotAllowedError extends Error {
   override readonly name = "NotAllowedError";
-  constructor(readonly login: string) {
-    super(`${login} is not on the allow-list`);
+  constructor(github: { id: number; login: string }) {
+    super(`${github.id}:${github.login} is not on the allow-list`);
   }
 }
 
-/** The signed-in user, or null. Someone removed from the allow-list is signed out at once. */
-export async function sessionUser(db: Db, token: string | undefined, allowed: Set<string>): Promise<User | null> {
+/** The signed-in user, or null. Checks the allow-list it is given, so a session does not outlive its owner's place on it. */
+export async function sessionUser(db: Db, token: string | undefined, allowed: AllowList): Promise<User | null> {
   if (!token) return null;
   const [row] = await db
     .select({ user: users })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(eq(sessions.tokenSha256, sha256(token)), isNull(sessions.endedAt), gt(sessions.expiresAt, sql`now()`)));
-  return row && isAllowed(allowed, row.user.login) ? row.user : null;
+  return row && isAllowed(allowed, row.user.githubId) ? row.user : null;
 }
 
 export async function signOut(db: Db, token: string | undefined): Promise<void> {
@@ -66,16 +87,28 @@ export function githubAuthorizeUrl(clientId: string, redirectUri: string) {
   return { url: url.toString(), state, verifier };
 }
 
+/** An error page instead of JSON reads as an empty answer, so the checks below refuse it. A timeout still throws. */
+async function json(res: Response): Promise<object> {
+  const body = await res.text();
+  try {
+    return (JSON.parse(body) as object | null) ?? {};
+  } catch {
+    return {};
+  }
+}
+
 /**
  * Finish GitHub's web sign-in: swap the code for a token, and use it once to learn who signed in.
- * The token is not kept. Throws on any mismatch.
+ * The token is not kept. Throws on any mismatch, or if GitHub takes longer than `timeoutMs` to answer either call.
  */
 export async function githubIdentity(
   args: { clientId: string; clientSecret: string; redirectUri: string; code: string; verifier: string },
   fetchImpl: typeof fetch = fetch,
+  timeoutMs = 10_000,
 ): Promise<{ id: number; login: string; name: string | null }> {
   const res = await fetchImpl("https://github.com/login/oauth/access_token", {
     method: "POST",
+    signal: AbortSignal.timeout(timeoutMs),
     headers: { accept: "application/json", "content-type": "application/json" },
     body: JSON.stringify({
       client_id: args.clientId,
@@ -85,12 +118,13 @@ export async function githubIdentity(
       code_verifier: args.verifier,
     }),
   });
-  const token = (await res.json()) as { access_token?: string; error?: string };
+  const token = (await json(res)) as { access_token?: string; error?: string };
   if (!res.ok || !token.access_token) throw new Error(`GitHub sign-in failed: ${token.error ?? res.status}`);
   const me = await fetchImpl("https://api.github.com/user", {
+    signal: AbortSignal.timeout(timeoutMs),
     headers: { authorization: `Bearer ${token.access_token}`, accept: "application/vnd.github+json", "user-agent": "hephaestus" },
   });
-  const user = (await me.json()) as { id?: unknown; login?: unknown; name?: unknown };
+  const user = (await json(me)) as { id?: unknown; login?: unknown; name?: unknown };
   if (!me.ok || typeof user.id !== "number" || typeof user.login !== "string") throw new Error(`GitHub user lookup failed: ${me.status}`);
   return { id: user.id, login: user.login, name: typeof user.name === "string" ? user.name : null };
 }

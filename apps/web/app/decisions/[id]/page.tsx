@@ -9,7 +9,6 @@ export const dynamic = "force-dynamic";
 export default async function DecisionPage({ params }: { params: Promise<{ id: string }> }) {
   await requireUser();
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const view = await decisionView(db, id);
   if (!view) notFound();
   const { ask, request, role, features, findings } = view;
