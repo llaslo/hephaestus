@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { allowList } from "./auth.js";
 import { RUNTIMES } from "./placement.js";
 
 const csv = z
@@ -10,6 +11,13 @@ const csv = z
       .map((x) => x.trim())
       .filter(Boolean),
   );
+
+/** Optional, but at least 32 characters when set. */
+const secretKey = z
+  .string()
+  .optional()
+  .transform((s) => s || undefined)
+  .refine((s) => s === undefined || s.length >= 32, "must be at least 32 characters");
 
 export const ConfigSchema = z.object({
   DATABASE_URL: z.string().url(),
@@ -26,11 +34,18 @@ export const ConfigSchema = z.object({
   LOCAL_RUNNER_SLOTS: z.coerce.number().int().nonnegative().default(2),
   LOCAL_RUNNER_IMAGE: z.string().default("hephaestus-runner"),
   /** Keys the fingerprints of credentials removed from requests. Keep it out of the database. */
-  HEPH_FINGERPRINT_KEY: z
-    .string()
-    .optional()
-    .transform((s) => s || undefined)
-    .refine((s) => s === undefined || s.length >= 32, "must be at least 32 characters"),
+  HEPH_FINGERPRINT_KEY: secretKey,
+  /** Signs each human decision, so the worker applies only what a signed-in person approved. */
+  HEPH_APPROVAL_KEY: secretKey,
+  /** The worker checks it again before acting on an answer. */
+  HEPH_ALLOWED_GITHUB_USERS: z.string().optional().transform((s, ctx) => {
+    try {
+      return allowList(s);
+    } catch (err) {
+      ctx.addIssue({ code: "custom", message: (err as Error).message.replace(/^\w+: /, "") });
+      return z.NEVER;
+    }
+  }),
   HEPH_DAILY_BUDGET_USD: z.coerce.number().positive().default(5),
   HEPH_RUN_BUDGET_USD: z.coerce.number().positive().default(1),
 });

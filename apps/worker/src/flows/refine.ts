@@ -1,5 +1,12 @@
 import {
+  and,
+  applyDecision,
+  asc,
   claimRun,
+  isNull,
+  isNotNull,
+  openQuestions,
+  OPERATIONAL_STOPS,
   eq,
   latestDraft,
   pauseRun,
@@ -30,7 +37,10 @@ export const MAX_ROUNDS = 3;
 /** What a run must remember between workers. Drafts and reviews are rows; retry counts are in the ledger. */
 interface Checkpoint extends Record<string, unknown> {
   errors?: number;
-  triage?: Triage & { operationId: string };
+  /** A person's answer can replace triage, so the operation is null then. */
+  triage?: Triage & { operationId: string | null };
+  /** The answer this run started from, if any. */
+  decisionId?: string;
 }
 
 /** Why the workflow needs a person, worded for the person who must act. */
@@ -42,15 +52,14 @@ const QUESTIONS = {
   "out-of-scope":
     "This is not a request for new behaviour (for example a bug report or a question). Should it be handled elsewhere, or rewritten as a feature request?",
   judgment: "The reviewer found a decision only a person can make. What should the request say?",
+  open_questions:
+    "The stories leave details undecided (marked TBD). Fill them in, or confirm the stories as they are, before they are published.",
   draft_cap: `The reviewer still found problems after ${MAX_ROUNDS} drafts. Is the request missing something the story needs?`,
   escalation_cap: "An agent could not produce a usable answer, even on a larger model. How should the request be reworded?",
   runtime_failure: "The agent runtime kept failing. Should this be retried once the cause is fixed?",
   budget: "The next step could exceed this request's budget. Should the budget be raised, or the request made smaller?",
   internal_error: "Hephaestus kept hitting internal errors, described in the worker log. Should this be retried once they are fixed?",
 } as const;
-
-/** Stops caused by the factory, not by what the request says. */
-const OPERATIONAL: ReadonlySet<string> = new Set(["runtime_failure", "budget", "internal_error"]);
 
 interface Stop {
   type: keyof typeof QUESTIONS;
@@ -73,6 +82,13 @@ export async function runRefine(deps: RefineDeps, requestId: string): Promise<vo
   const seenAt = new Date();
   const [request] = await db.select().from(schema.requests).where(eq(schema.requests.id, requestId));
   if (!request || request.status !== "open") return;
+  // A person's answer becomes a fresh queued run, which the claim below picks up.
+  const applied = await applyDecision(db, requestId, deps.config.HEPH_APPROVAL_KEY, deps.config.HEPH_ALLOWED_GITHUB_USERS);
+  if (applied === "refused") {
+    log("decision refused: its signature or content is not valid, or its author is not on the allow-list, so the question was asked again", { storyRef: `request:${requestId}` });
+    return;
+  }
+  if (applied === "applied") log("decision applied", { storyRef: `request:${requestId}` });
   const run = await claimRun(db, { requestId, workflow: "refine", stage: "triage", seenAt });
   if (!run) return;
   const ref = `request:${requestId}`;
@@ -125,6 +141,21 @@ async function refine(deps: RefineDeps, request: Request, run: ClaimedRun, check
   const { role, features } = triage;
   for (const [index, feature] of features.entries()) await writeStory(deps, request, run, common, { index, feature, role });
 
+  // Approved is not finished while details are undecided. A person's own story is taken as written.
+  const approved = await db
+    .select()
+    .from(schema.storyDrafts)
+    .where(and(eq(schema.storyDrafts.workflowRunId, run.id), isNotNull(schema.storyDrafts.approvedAt), isNull(schema.storyDrafts.approvedByUserId)))
+    .orderBy(asc(schema.storyDrafts.featureIndex));
+  const questions = openQuestions(approved);
+  if (questions.length) {
+    const first = approved.find((d) => /\bTBD\b/.test(d.body))!;
+    throw new Halt({
+      kind: "stopped",
+      stop: { type: "open_questions", findings: questions, operationId: first.reviewOperationId, feature: { index: first.featureIndex, draftId: first.id } },
+    });
+  }
+
   await db.transaction(async (tx) => {
     await updateRun(tx as unknown as Db, run, { status: "succeeded", stage: "stories_ready", endedAt: new Date() });
     await tx.update(schema.requests).set({ status: "stories_ready", updatedAt: new Date() }).where(eq(schema.requests.id, request.id));
@@ -144,7 +175,7 @@ async function writeStory(
   const label = `f${index + 1}`;
   for (;;) {
     const draft = await latestDraft(db, run.id, index);
-    if (draft?.review?.verdict === "approve") return;
+    if (draft?.approvedAt) return; // by the reviewer, or by a person
 
     if (draft && !draft.review) {
       passed(
@@ -236,9 +267,8 @@ async function askPerson(deps: RefineDeps, request: Request, run: ClaimedRun, ch
         question: QUESTIONS[stop.type],
         context: { lastFindings: stop.findings, role, features, featureIndex: stop.feature?.index, draftId: stop.feature?.draftId },
         options: [
-          OPERATIONAL.has(stop.type)
-            ? { key: "retry", label: "Continue from where it stopped" }
-            : { key: "proceed", label: "Rewrite the request with the decision made, then continue" },
+          ...(OPERATIONAL_STOPS.has(stop.type) ? [{ key: "continue", label: "Continue from where it stopped" }] : []),
+          { key: "proceed", label: "Correct the features or stories, then continue" },
           { key: "reject", label: "Reject the request" },
         ],
       })

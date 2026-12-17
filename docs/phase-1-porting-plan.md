@@ -51,6 +51,18 @@ Phase 1 still runs locally, but nothing in it should assume that:
 
 Choosing a host, deployment, GitHub webhooks and multi-tenant access are separate work after Phase 1.
 
+### Before hosting
+
+From the security review of sign-in (GitHub PR 7). None of these is needed while the app is reachable only from `127.0.0.1`.
+
+- [ ] Keep the allow-list in the database, or add a command to revoke access, so removing someone needs no restart.
+- [ ] Protect against someone with write access to the database: key the session hashes with a secret, and allow only one run per decision so an old answer cannot be replayed.
+- [ ] Limit how often one client can try to sign in or submit an answer.
+- [ ] Use a `__Host-` session cookie and send `Strict-Transport-Security`.
+- [ ] Delete expired sessions.
+- [ ] Check how the host's proxy sets `x-forwarded-host`, which Next.js trusts when it checks where a form came from.
+- [ ] Review the GitHub App's settings, and repeat the security review against the hosted setup.
+
 ## Step 0: fix the foundation first
 
 | Problem | Where | Fix |
@@ -140,7 +152,7 @@ Test writer and test review prompts, `checkTests`, `checkTestReview`, and their 
 | 3 | Output kinds, prompt files, `messages` runtime | Each ported agent runs once and writes a correct ledger row |
 | 4 | Evals for the three ported agents | Each suite scores 95% or higher on Sonnet |
 | 5 | Migrations and the requirement-to-story flow | Scripted tests cover ready, split, revise, escalate, leak and budget stop |
-| 6 | Sign-in, Decision Inbox, resume | Altered, reused, unfinished or unauthorized decisions are refused; a restart does not lose a paused run |
+| 6 | Sign-in, Decision Inbox, resume; stories with TBD ask a person (done) | Altered, reused, unfinished or unauthorized decisions are refused; a restart does not lose a paused run |
 | 7 | Intake Analyst, Requirements Auditor, G1, PRD pages and their evals | A brief becomes an approved PRD; both suites score 95% or higher |
 | 8 | G2, publishing and end-to-end evals | See exit criteria |
 | 9 | Haiku comparison | Each agent's default tier is set from eval results |

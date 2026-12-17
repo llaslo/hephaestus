@@ -176,7 +176,7 @@ describe.skipIf(!url)("request-to-story workflow (integration)", async () => {
     const t = await setup([READY], { text: "Cancel orders. password: hunter2secret", config: { HEPH_FINGERPRINT_KEY: "z".repeat(32) } });
     for (let i = 0; i < 3; i++) await t.go();
     expect(t.calls).toEqual([]);
-    expect(await t.asks()).toMatchObject([{ type: "internal_error", options: [{ key: "retry" }, { key: "reject" }] }]);
+    expect(await t.asks()).toMatchObject([{ type: "internal_error", options: [{ key: "continue" }, { key: "proceed" }, { key: "reject" }] }]);
     await expect(submitRequest(db, { text: "password: hunter2secret", source: "test" }, undefined)).rejects.toThrow("HEPH_FINGERPRINT_KEY");
   });
 

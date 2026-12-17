@@ -2,6 +2,7 @@
  * Run agent evals. Costs money: about $0.15 a suite on Sonnet, half of it for the judge.
  *   pnpm eval                          all suites, on each agent's production model
  *   pnpm eval triage --tier haiku      one suite on another tier
+ *   pnpm eval triage --filter "^09"    only cases whose description matches
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -19,7 +20,7 @@ const PROMPTFOO = "promptfoo@0.125.0";
 const here = fileURLToPath(new URL("..", import.meta.url));
 loadEnv({ path: join(here, "../.env.local"), quiet: true });
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { tier: { type: "string" } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { tier: { type: "string" }, filter: { type: "string" } } });
 const suites = positionals.length ? positionals : [...SUITES];
 for (const s of suites) if (!SUITES.includes(s as (typeof SUITES)[number])) throw new Error(`unknown suite ${s}; use ${SUITES.join(", ")}`);
 if (values.tier && !TIERS.includes(values.tier as Tier)) throw new Error(`unknown tier ${values.tier}; use ${TIERS.join(", ")}`);
@@ -32,7 +33,7 @@ for (const suite of suites) {
   rmSync(out, { force: true }); // never report an older run's score
   const run = spawnSync(
     "npx",
-    ["-y", PROMPTFOO, "eval", "-c", `cases/${suite}.yaml`, "--no-cache", "--no-table", "--no-share", "-o", out],
+    ["-y", PROMPTFOO, "eval", "-c", `cases/${suite}.yaml`, "--no-cache", "--no-table", "--no-share", "-o", out, ...(values.filter ? ["--filter-pattern", values.filter] : [])],
     {
       cwd: here,
       stdio: ["ignore", "ignore", "inherit"],
@@ -52,7 +53,7 @@ for (const suite of suites) {
   const s = summarize(JSON.parse(readFileSync(out, "utf8")) as EvalFile);
   failed ||= !s.passed;
   const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
-  console.log(`\n${s.passed ? "PASS" : "FAIL"} ${suite}: ${pct(s.score)} (target ${pct(TARGET)}), ${s.passedRuns}/${s.runs} runs fully correct`);
+  console.log(`\n${s.passed ? "PASS" : "FAIL"} ${suite}${values.filter ? ` (only /${values.filter}/)` : ""}: ${pct(s.score)} (target ${pct(TARGET)}), ${s.passedRuns}/${s.runs} runs fully correct`);
   console.log(`  ${Object.entries(s.metrics).map(([k, v]) => `${k} ${pct(v)}`).join(" · ")}`);
   console.log(`  cost $${(s.agentUsd + s.judgeUsd).toFixed(3)} (agent $${s.agentUsd.toFixed(3)}, judge $${s.judgeUsd.toFixed(3)})`);
   for (const f of s.failures) console.log(`  - ${f}`);

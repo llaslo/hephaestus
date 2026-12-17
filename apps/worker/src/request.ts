@@ -67,5 +67,6 @@ async function show(db: Db, id: string) {
     .limit(1);
   if (!ask) return;
   console.log(`\nNeeds a person (${ask.type}): ${ask.question}`);
+  console.log(`Answer it at ${process.env.HEPH_PUBLIC_URL ?? "http://127.0.0.1:3000"}/decisions/${ask.id}`);
   for (const f of (ask.context as { lastFindings?: string[] }).lastFindings ?? []) console.log(`  - ${f}`);
 }

@@ -40,3 +40,20 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .s-failed_gate, .s-failed_error { color: var(--bad); }
 .s-running, .s-blocked { color: var(--warn); }
 code { font-size: 12px; }
+
+a { color: inherit; }
+h1 { font-size: 20px; margin: 4px 0 12px; }
+h2 { font-size: 15px; margin: 24px 0 8px; }
+.top a { text-decoration: none; }
+.spacer { flex: 1; }
+.narrow { max-width: 860px; }
+.error { color: var(--bad); white-space: pre-wrap; font: inherit; }
+.ok { color: var(--ok); }
+blockquote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--line); white-space: pre-wrap; }
+button, .button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; text-decoration: none; display: inline-block; }
+button[type=submit] { border-color: var(--fg); }
+form.decision label { display: block; margin: 10px 0; }
+form.decision input, form.decision textarea { display: block; width: 100%; margin-top: 4px; font: 13px/1.4 ui-monospace, monospace; padding: 6px; background: transparent; color: inherit; border: 1px solid var(--line); border-radius: 6px; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; }
+form.inline { display: flex; gap: 8px; margin-top: 16px; }
+.top form { margin: 0; }
