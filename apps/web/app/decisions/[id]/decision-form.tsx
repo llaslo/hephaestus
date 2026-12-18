@@ -8,13 +8,16 @@ interface Feature {
 }
 
 /**
+ * Three ways to answer: reject, continue (only when the factory itself stopped), or rewrite.
  * "Proceed" replaces the plan: these features, for this role. A story left in a box is approved as
  * written, by you; an empty box is written and reviewed again.
  */
-export function DecisionForm(props: { decisionId: string; canContinue: boolean; role: string; features: Feature[] }) {
+export function DecisionForm(props: { decisionId: string; canContinue: boolean; role: string; features: Feature[]; request: string }) {
   const [state, action, pending] = useActionState<DecideState, FormData>(decideAction, {});
   const [role, setRole] = useState(props.role);
-  const [features, setFeatures] = useState<Feature[]>(props.features.length ? props.features : [{ feature: "", story: "" }]);
+  const [features, setFeatures] = useState<Feature[]>(props.features.length ? props.features : [{ feature: props.request, story: "" }]);
+  // No plan yet means triage stopped before making one: the answer is a better request.
+  const rewrite = props.features.length === 0;
   const set = (i: number, patch: Partial<Feature>) => setFeatures(features.map((f, j) => (j === i ? { ...f, ...patch } : f)));
   const proceed = JSON.stringify({ action: "proceed", role, features: features.map((f) => ({ feature: f.feature, story: f.story.trim() || null })) });
 
@@ -22,19 +25,33 @@ export function DecisionForm(props: { decisionId: string; canContinue: boolean; 
     <>
       {state.error && <pre className="error">{state.error}</pre>}
       <h2>Your answer</h2>
+      <form action={action} className="inline">
+        <input type="hidden" name="decisionId" value={props.decisionId} />
+        {props.canContinue && (
+          <button name="payload" value={JSON.stringify({ action: "continue" })} disabled={pending}>Continue from where it stopped</button>
+        )}
+        <button name="payload" value={JSON.stringify({ action: "reject", note: "" })} disabled={pending}>Reject the request</button>
+        <span className="muted">or {rewrite ? "rewrite the request" : "correct the plan"} below.</span>
+      </form>
+      <h2>{rewrite ? "Rewrite the request so it answers the question" : "Correct the plan"}</h2>
+      <p className="muted">
+        {rewrite
+          ? "This starts as the original request. Edit it so the question above no longer applies, and say who it is for. Agents then write and review a story from your version."
+          : "These are the role and features the agents worked from. Edit them, keep or edit each story, or clear a story to have it written again."}
+      </p>
       <form action={action} className="decision">
         <input type="hidden" name="decisionId" value={props.decisionId} />
         <input type="hidden" name="payload" value={proceed} />
         <label>
-          Role
-          <input value={role} onChange={(e) => setRole(e.target.value)} placeholder="customer service representative" />
+          Who it is for (the role in &quot;As a …&quot;)
+          <input value={role} onChange={(e) => setRole(e.target.value)} required placeholder="for example: customer" />
         </label>
         {features.map((f, i) => (
           <fieldset key={i}>
             <legend>Feature {i + 1}</legend>
             <label>
               What should be built, as a standalone request
-              <textarea rows={3} value={f.feature} onChange={(e) => set(i, { feature: e.target.value, story: "" })} />
+              <textarea rows={3} required value={f.feature} onChange={(e) => set(i, { feature: e.target.value, story: "" })} />
             </label>
             <label>
               Story (leave empty to have it written and reviewed again; text here is approved as written, by you)
@@ -49,14 +66,7 @@ export function DecisionForm(props: { decisionId: string; canContinue: boolean; 
           <button type="button" onClick={() => setFeatures([...features, { feature: "", story: "" }])}>Add a feature</button>
         </p>
         <p className="muted">Changing a feature clears its story, so the new text is written from scratch.</p>
-        <button type="submit" disabled={pending}>Approve and continue</button>
-      </form>
-      <form action={action} className="inline">
-        <input type="hidden" name="decisionId" value={props.decisionId} />
-        {props.canContinue && (
-          <button name="payload" value={JSON.stringify({ action: "continue" })} disabled={pending}>Continue from where it stopped</button>
-        )}
-        <button name="payload" value={JSON.stringify({ action: "reject", note: "" })} disabled={pending}>Reject the request</button>
+        <button type="submit" disabled={pending}>{rewrite ? "Send the rewritten request" : "Approve and continue"}</button>
       </form>
     </>
   );
