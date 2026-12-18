@@ -55,5 +55,5 @@ button[type=submit] { border-color: var(--fg); }
 form.decision label { display: block; margin: 10px 0; }
 form.decision input, form.decision textarea { display: block; width: 100%; margin-top: 4px; font: 13px/1.4 ui-monospace, monospace; padding: 6px; background: transparent; color: inherit; border: 1px solid var(--line); border-radius: 6px; }
 fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; }
-form.inline { display: flex; gap: 8px; margin-top: 16px; }
+form.inline { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .top form { margin: 0; }

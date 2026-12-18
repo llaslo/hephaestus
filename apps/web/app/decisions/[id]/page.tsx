@@ -24,6 +24,7 @@ export default async function DecisionPage({ params }: { params: Promise<{ id: s
           decisionId={ask.id}
           canContinue={OPERATIONAL_STOPS.has(ask.type)}
           role={role}
+          request={request.body}
           // Approved stories are offered for you to keep or edit. Unapproved drafts are not: their reviewer found problems.
           features={features.map((f) => ({ feature: f.feature, story: f.draft?.approvedAt ? f.draft.body : "" }))}
         />
