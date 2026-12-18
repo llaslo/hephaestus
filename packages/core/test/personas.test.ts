@@ -22,10 +22,11 @@ describe("prompt templates", () => {
 describe("persona files", () => {
   it("runs the ported agents on the exact prompts that were evaluated", async () => {
     const personas = await loadPersonas(AGENTS);
-    // Hashes of the certification repo's files at 44b015e. If one changes, it needs a new version and new evals.
+    // The reviewer's hash is the certification repo's file at 44b015e; triage v3 and writer v6 changed it (see evals/SCORES.md).
+    // If one changes, it needs a new version and new evals.
     const expected = [
-      ["triage", 2, "triage", ["request"], "ac8d3c161395d56287f0c8d506a1327cb337f5a2960027f39e13620460d0c196"],
-      ["story-writer", 5, "story", ["request", "findings"], "5358bf557a0fca9b249e13ec44bca7c8e75ad22bea3e6c0b587be04b2d5feac1"],
+      ["triage", 3, "triage", ["request"], "89027d49e0e5a20714e0591ff8e3ede643ced72d1471e7e62375d561a9a7a7be"],
+      ["story-writer", 6, "story", ["request", "findings"], "c7603c2d3ce3a9c33bb39334b9cc8c7c071f713c3b3b3630893ea9dc1524dbfe"],
       ["story-reviewer", 2, "story_review", ["request", "story"], "47d5871b717133185810dc99f124977a3d9076a3b0b5a1b84c93d174e26ab43d"],
     ] as const;
     for (const [name, version, output, variables, hash] of expected) {

@@ -1,13 +1,13 @@
 # Routes one feature request: ready, split, or needs a human.
-# The prompt is the evaluated certification text, unchanged. Any edit is a new version: add a
-# file, raise `version`, and run the evals again before switching.
+# v3 is the evaluated certification text with one change, made after a real request: the role is one singular role.
+# Any edit is a new version: add a file, raise `version`, and run the evals again before switching.
 name: triage
-version: 2
+version: 3
 category: triage
 defaultTier: sonnet
 runtime: messages
 maxTurns: 1
 budgetUsd: 0.20
 timeoutSeconds: 300
-prompt: prompts/triage.v2.md
+prompt: prompts/triage.v3.md
 output: triage
