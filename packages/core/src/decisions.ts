@@ -2,10 +2,13 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./db/client.js";
-import { decisionRequests, requests, storyDrafts, users, workflowRuns, type DecisionRequest, type User } from "./db/schema.js";
+import { decisionRequests, prds, requests, requirements, storyDrafts, users, workflowRuns, type DecisionRequest, type User } from "./db/schema.js";
+import { prdGate } from "./gates/prd.js";
 import { findSecrets, REDACTED } from "./gates/secrets.js";
 import { storyGate } from "./gates/story.js";
 import { isAllowed, type AllowList } from "./auth.js";
+import { canonicalJson, latestPrd, prdHash, type Answer } from "./prds.js";
+import { MAX_QUESTIONS, PrdSchema } from "./schemas.js";
 
 /** Stops caused by the factory rather than by what the request says. "Continue" fits only these. */
 export const OPERATIONAL_STOPS: ReadonlySet<string> = new Set(["runtime_failure", "budget", "internal_error", "escalation_cap"]);
@@ -14,7 +17,11 @@ export const MAX_FEATURES = 20;
 
 const text = z.string().trim().min(1);
 
-/** What a person decided. "proceed" replaces the plan: these features, with any stories given used as written. */
+/**
+ * What a person decided. "proceed" replaces the plan: these features, with any stories given used as written.
+ * "answer" replies to the Intake Analyst's questions, in their order; an empty answer means "I do not know".
+ * "approve_prd" approves exactly the PRD it carries, which may be the agents' draft or the person's edit of it.
+ */
 export const DecisionPayloadSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reject"), note: z.string().trim().max(2000).default("") }),
   z.object({ action: z.literal("continue") }),
@@ -23,6 +30,8 @@ export const DecisionPayloadSchema = z.discriminatedUnion("action", [
     role: text.max(200),
     features: z.array(z.object({ feature: text.max(4000), story: z.string().trim().max(20_000).nullable() })).min(1).max(MAX_FEATURES),
   }),
+  z.object({ action: z.literal("answer"), answers: z.array(z.string().trim().max(2000)).min(1).max(MAX_QUESTIONS) }),
+  z.object({ action: z.literal("approve_prd"), prd: PrdSchema }),
 ]);
 export type DecisionPayload = z.infer<typeof DecisionPayloadSchema>;
 
@@ -31,37 +40,49 @@ export class DecisionError extends Error {
 }
 
 /** Everything wrong with a decision, worded for the person who wrote it. Empty when it can be applied. */
-export function decisionProblems(ask: Pick<DecisionRequest, "type">, raw: unknown): string[] {
+export function decisionProblems(ask: Pick<DecisionRequest, "type" | "options" | "context">, raw: unknown): string[] {
   const parsed = DecisionPayloadSchema.safeParse(raw);
   if (!parsed.success) return parsed.error.issues.map((i) => `${i.path.join(".") || "decision"}: ${i.message}`);
   const p = parsed.data;
   if (p.action === "continue" && !OPERATIONAL_STOPS.has(ask.type)) return ["Continuing would stop at the same question. Rewrite the request instead, or reject it."];
-  if (p.action !== "proceed") return [];
+  // Each question lists the answers it can take: a PRD cannot be approved in reply to anything but a PRD.
+  if (!ask.options.some((o) => o.key === p.action)) return ["That answer does not fit this question. Reload the page and try again."];
+  if (p.action === "reject" || p.action === "continue") return [];
   const problems: string[] = [];
-  const texts = [p.role, ...p.features.flatMap((f) => [f.feature, f.story ?? ""])];
+  const texts =
+    p.action === "proceed"
+      ? [p.role, ...p.features.flatMap((f) => [f.feature, f.story ?? ""])]
+      : p.action === "answer"
+        ? p.answers
+        : [p.prd.title, p.prd.problem, ...p.prd.users, ...p.prd.requirements.map((r) => r.text), ...p.prd.out_of_scope, ...p.prd.open_questions];
   if (texts.some((t) => t.includes(REDACTED))) problems.push(`Replace every ${REDACTED} with real text, or remove it.`);
   // Agents will read this, and it is stored: nothing here may hold a credential.
   if (texts.some((t) => findSecrets(t).length)) problems.push("Remove the credentials or email addresses; agents must never see them.");
-  p.features.forEach((f, i) => {
-    if (f.story === null || f.story === "") return;
-    const gate = storyGate(f.story, { role: p.role });
-    if (!gate.passed) problems.push(`Story ${i + 1}: ${gate.findings.join("; ")}`);
-  });
+  if (p.action === "proceed") {
+    p.features.forEach((f, i) => {
+      if (f.story === null || f.story === "") return;
+      const gate = storyGate(f.story, { role: p.role });
+      if (!gate.passed) problems.push(`Story ${i + 1}: ${gate.findings.join("; ")}`);
+    });
+  } else if (p.action === "answer") {
+    const asked = askedQuestions(ask);
+    if (p.answers.length !== asked.length) problems.push(`Give one answer for each of the ${asked.length} questions; leave an answer empty if you do not know.`);
+    if (!p.answers.some(Boolean)) problems.push("Answer at least one question, or reject the brief.");
+  } else {
+    // The same code checks (G1) an agent's draft must pass.
+    problems.push(...prdGate(p.prd).findings.map((f) => `${f[0]!.toUpperCase()}${f.slice(1)}.`));
+  }
   return problems;
 }
+
+/** The Intake Analyst's questions that a "clarify" decision answers. */
+export const askedQuestions = (ask: Pick<DecisionRequest, "context">): string[] => (ask.context as { questions?: string[] }).questions ?? [];
 
 /** IDs arrive from URLs and forms; PostgreSQL throws on one that is not a UUID. */
 const isId = (id: string) => z.uuid().safeParse(id).success;
 
-const canonical = (v: unknown): string =>
-  Array.isArray(v)
-    ? `[${v.map(canonical).join(",")}]`
-    : v && typeof v === "object"
-      ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(",")}}`
-      : JSON.stringify(v);
-
 function sign(key: string, decisionId: string, userId: string, payload: unknown): string {
-  const digest = createHash("sha256").update(canonical(payload)).digest("hex");
+  const digest = createHash("sha256").update(canonicalJson(payload)).digest("hex");
   return createHmac("sha256", key).update(`${decisionId}\n${userId}\n${digest}`).digest("hex");
 }
 
@@ -147,13 +168,39 @@ export async function applyDecision(db: Db, requestId: string, key: string | und
     const p = payload.data;
     if (p.action === "reject") return "none";
 
-    // A fresh run, so attempts and the run budget start again. Earlier work is carried over.
     // The name comes from the account the signature covers, not from the unsigned `decidedBy` column.
     const decidedBy = { userId: author.id, login: author.login };
+    const now = new Date();
+
+    if (p.action === "approve_prd") {
+      // The agents' draft, if it was approved as it stood; otherwise the person's edit becomes a new version.
+      const draft = await latestPrd(tx, requestId);
+      const contentSha256 = prdHash(p.prd);
+      const approval = { approvedAt: now, approvedByUserId: decidedBy.userId, approvalDecisionId: ask.id };
+      const [approved] =
+        draft?.contentSha256 === contentSha256
+          ? await tx.update(prds).set(approval).where(eq(prds.id, draft.id)).returning({ id: prds.id })
+          : await tx
+              .insert(prds)
+              .values({ requestId, workflowRunId: old.id, version: (draft?.version ?? 0) + 1, content: p.prd, contentSha256, ...approval })
+              .returning({ id: prds.id });
+      await tx.insert(requirements).values(p.prd.requirements.map((r, position) => ({ prdId: approved!.id, ref: r.id, position, text: r.text })));
+      await tx.update(requests).set({ status: "prd_approved", updatedAt: now }).where(eq(requests.id, requestId));
+      await tx.update(decisionRequests).set({ consumedAt: now }).where(eq(decisionRequests.id, ask.id));
+      return "applied";
+    }
+
+    // A fresh run, so attempts and the run budget start again. Earlier work is carried over.
     const checkpoint =
       p.action === "continue"
         ? { ...old.checkpoint, errors: 0, decisionId: ask.id }
-        : {
+        : p.action === "answer"
+          ? {
+              decisionId: ask.id,
+              decidedBy,
+              answers: askedQuestions(ask).map((question, i): Answer => ({ question, answer: p.answers[i] ?? "" })),
+            }
+          : {
             decisionId: ask.id,
             decidedBy,
             triage: {
@@ -164,16 +211,14 @@ export async function applyDecision(db: Db, requestId: string, key: string | und
               operationId: null,
             },
           };
-    const [run] = await tx
-      .insert(workflowRuns)
-      .values({ requestId, workflow: old.workflow, stage: p.action === "continue" ? old.stage : "stories", status: "queued", checkpoint })
-      .returning();
+    const stage = p.action === "continue" ? old.stage : p.action === "answer" ? "intake" : "stories";
+    const [run] = await tx.insert(workflowRuns).values({ requestId, workflow: old.workflow, stage, status: "queued", checkpoint }).returning();
 
+    // An answer has nothing to carry over: the analyst had only asked.
     if (p.action === "continue") {
       const drafts = await tx.select().from(storyDrafts).where(eq(storyDrafts.workflowRunId, old.id));
       if (drafts.length) await tx.insert(storyDrafts).values(drafts.map(({ id: _id, createdAt: _c, ...d }) => ({ ...d, workflowRunId: run!.id })));
-    } else {
-      const now = new Date();
+    } else if (p.action === "proceed") {
       const written = p.features.flatMap((f, featureIndex) => (f.story ? [{ ...f, featureIndex, story: f.story }] : []));
       if (written.length) {
         await tx.insert(storyDrafts).values(
@@ -184,7 +229,7 @@ export async function applyDecision(db: Db, requestId: string, key: string | und
         );
       }
     }
-    await tx.update(decisionRequests).set({ consumedAt: new Date() }).where(eq(decisionRequests.id, ask.id));
+    await tx.update(decisionRequests).set({ consumedAt: now }).where(eq(decisionRequests.id, ask.id));
     return "applied";
   });
 }
@@ -212,6 +257,9 @@ export async function decisionView(db: Db, decisionId: string) {
   return {
     ask,
     request: request!,
+    /** For a question about a brief: the PRD as it stands, and what the analyst asked. */
+    prd: request!.workflow === "intake" ? ((await latestPrd(db, request!.id)) ?? null) : null,
+    questions: askedQuestions(ask),
     role: triage?.decision === "needs-human" ? "" : (triage?.role ?? ""),
     features: features.map((feature, i) => ({ feature, draft: latest.get(i) ?? null })),
     findings: ((ask.context as { lastFindings?: string[] }).lastFindings ?? []) as string[],

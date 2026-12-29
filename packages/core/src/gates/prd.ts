@@ -1,5 +1,5 @@
 import type { GateVerdict } from "../gates.js";
-import type { Prd } from "../schemas.js";
+import { PrdSchema, type Prd } from "../schemas.js";
 
 /**
  * G1, the part code can check: requirements are numbered R1, R2, ... in order, none is repeated,
@@ -34,3 +34,9 @@ export function renderPrd(prd: Prd): string {
     `## Open questions\n${list(prd.open_questions)}`,
   ].join("\n\n");
 }
+
+/**
+ * The PRD as agents read it: JSON with its sections in the order they were evaluated on.
+ * The database stores a PRD with its keys reordered, so this is not the same as stringifying a row.
+ */
+export const prdJson = (prd: Prd): string => JSON.stringify(PrdSchema.parse(prd), null, 2);

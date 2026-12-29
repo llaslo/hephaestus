@@ -135,7 +135,8 @@ Test writer and test review prompts, `checkTests`, `checkTestReview`, and their 
 ## Data model changes
 
 - New `requests` table: redacted brief, keyed secret fingerprints, source, target repo, status (done in PR 5).
-- New `prds` table (versioned content, hash, status, approver) and `requirements` table (PRD, ID, text), linked to story drafts for traceability.
+- New `prds` table (versioned content, hash, audit, approver) and `requirements` table (PRD, ID, text), done in PR 7. PR 8 links requirements to story drafts for traceability.
+- `requests`: add `workflow` (`intake` for a brief, `refine` for one request) and the status `prd_approved` (done in PR 7).
 - New tables for sign-in users and the allow-list.
 - `workflow_runs`: `story_id` is required today, but a request has no story yet. Make it nullable and add `request_id`, with a check that one is set.
 - `stories`: `number` is required, so store drafts separately (`story_drafts`) until the issue exists.
@@ -153,7 +154,7 @@ Test writer and test review prompts, `checkTests`, `checkTestReview`, and their 
 | 4 | Evals for the three ported agents | Each suite scores 95% or higher on Sonnet |
 | 5 | Migrations and the requirement-to-story flow | Scripted tests cover ready, split, revise, escalate, leak and budget stop |
 | 6 | Sign-in, Decision Inbox, resume; stories with TBD ask a person (done) | Altered, reused, unfinished or unauthorized decisions are refused; a restart does not lose a paused run |
-| 7 | Intake Analyst, Requirements Auditor, G1, PRD pages and their evals | A brief becomes an approved PRD; both suites score 95% or higher |
+| 7 | Intake Analyst, Requirements Auditor, G1, PRD pages and their evals (done) | A brief becomes an approved PRD; both suites score 95% or higher |
 | 8 | G2, publishing and end-to-end evals | See exit criteria |
 | 9 | Haiku comparison | Each agent's default tier is set from eval results |
 

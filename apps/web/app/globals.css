@@ -57,3 +57,13 @@ form.decision input, form.decision textarea { display: block; width: 100%; margi
 fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; }
 form.inline { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .top form { margin: 0; }
+
+h3 { font-size: 13px; margin: 16px 0 4px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.prd ul, .prd p { margin: 4px 0; }
+.warn { color: var(--warn); }
+.button.primary { border-color: var(--fg); }
+form.decision select { display: block; margin-top: 4px; font: inherit; padding: 6px; background: transparent; color: inherit; border: 1px solid var(--line); border-radius: 6px; }
+fieldset textarea { margin-bottom: 8px; }
+form.reject { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--line); }
+dt { font-weight: 600; margin-top: 8px; }
+dd { margin: 2px 0 0; white-space: pre-wrap; }

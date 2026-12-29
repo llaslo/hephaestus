@@ -3,9 +3,12 @@ import {
   ClaimLostError,
   committedForRunUsd,
   committedTodayUsd,
+  eq,
   HEARTBEAT_SECONDS,
+  pauseRun,
   route,
   runHistory,
+  schema,
   updateRun,
   type AgentRuntime,
   type ClaimedRun,
@@ -162,5 +165,30 @@ export async function whileOwned(
     else await onError(err);
   } finally {
     clearInterval(heartbeat);
+  }
+}
+
+/**
+ * An unexpected error: pause and let the next poll resume, or have `ask` put it to a person once it
+ * keeps happening. `ask` gets the checkpoint as last saved.
+ */
+export async function recoverRun<C extends { errors?: number }>(
+  { db, log }: FlowDeps,
+  run: ClaimedRun,
+  storyRef: string,
+  err: unknown,
+  ask: (saved: C, findings: string[]) => Promise<void>,
+): Promise<void> {
+  log("run failed unexpectedly", { storyRef, err: String(err) });
+  try {
+    // From the database: the failure may have undone a checkpoint that memory says was saved.
+    const [row] = await db.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, run.id));
+    const saved = { ...row?.checkpoint } as C & Record<string, unknown>;
+    saved.errors = (saved.errors ?? 0) + 1;
+    if (saved.errors < MAX_ERRORS) return await pauseRun(db, run, saved);
+    await ask(saved, [`${saved.errors} internal errors. See the worker log for details.`]);
+  } catch (again) {
+    // The database is down. The heartbeat stops with us, so the run is reaped and resumed later.
+    log("could not record the failure; the run will be recovered once stale", { storyRef, err: String(again) });
   }
 }

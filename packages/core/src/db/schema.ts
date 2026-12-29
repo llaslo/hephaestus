@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { SecretFingerprint } from "../gates/secrets.js";
-import type { StoryReview } from "../schemas.js";
+import type { Prd, PrdAudit, StoryReview } from "../schemas.js";
 import {
   pgTable,
   pgEnum,
@@ -15,6 +15,7 @@ import {
   check,
   index,
   uniqueIndex,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 export const tierEnum = pgEnum("tier", ["haiku", "sonnet", "opus", "fable"]);
@@ -104,8 +105,12 @@ export const sessions = pgTable(
   (t) => [uniqueIndex("sessions_token_uq").on(t.tokenSha256)],
 );
 
-/** open: waiting for a worker, or being worked on. The run says which. */
-export const requestStatusEnum = pgEnum("request_status", ["open", "stories_ready", "needs_human", "rejected"]);
+/** open: waiting for a worker, or being worked on. The run says which. prd_approved: a brief whose PRD a person approved. */
+export const requestStatusEnum = pgEnum("request_status", ["open", "stories_ready", "needs_human", "rejected", "prd_approved"]);
+
+/** Which workflow a request goes through. intake: a brief becomes a PRD. refine: one request becomes stories. */
+export const REQUEST_WORKFLOWS = ["refine", "intake"] as const;
+export type RequestWorkflow = (typeof REQUEST_WORKFLOWS)[number];
 
 /** Something a person asked for, before it is a story. Credentials are removed before it is stored. */
 export const requests = pgTable(
@@ -114,6 +119,9 @@ export const requests = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     body: text("body").notNull(),
     source: text("source").notNull(), // e.g. "cli"
+    workflow: text("workflow").$type<RequestWorkflow>().notNull().default("refine"),
+    /** Who submitted it, when that was a signed-in person. */
+    submittedByUserId: uuid("submitted_by_user_id").references(() => users.id),
     /** Where its stories will be published. */
     repo: text("repo"),
     status: requestStatusEnum("status").notNull().default("open"),
@@ -252,6 +260,54 @@ export const storyDrafts = pgTable(
   (t) => [uniqueIndex("story_drafts_round_uq").on(t.workflowRunId, t.featureIndex, t.round), index("story_drafts_request_idx").on(t.requestId)],
 );
 
+/**
+ * Every version of a brief's PRD. An agent's draft is a new row; so is a person's edit when they approve.
+ * At most one version per request is approved.
+ */
+export const prds = pgTable(
+  "prds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    requestId: uuid("request_id").notNull().references(() => requests.id),
+    workflowRunId: uuid("workflow_run_id").notNull().references(() => workflowRuns.id),
+    /** Counts from 1 within the request. */
+    version: integer("version").notNull(),
+    content: jsonb("content").$type<Prd>().notNull(),
+    /** Hash of the content, so an approval names exactly what was approved. */
+    contentSha256: text("content_sha256").notNull(),
+    /** Null for a version a person edited. */
+    writerOperationId: uuid("writer_operation_id").references(() => operations.id),
+    /** Null until the Requirements Auditor has read this version. */
+    audit: jsonb("audit").$type<PrdAudit>(),
+    auditOperationId: uuid("audit_operation_id").references(() => operations.id),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    approvedByUserId: uuid("approved_by_user_id").references(() => users.id),
+    /** The signed decision that approved it. */
+    approvalDecisionId: uuid("approval_decision_id").references((): AnyPgColumn => decisionRequests.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("prds_version_uq").on(t.requestId, t.version),
+    uniqueIndex("prds_one_approved_uq").on(t.requestId).where(sql`approved_at is not null`),
+  ],
+);
+
+/** The requirements of an approved PRD, one row each, so stories can point at the one they came from. */
+export const requirements = pgTable(
+  "requirements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    prdId: uuid("prd_id").notNull().references(() => prds.id),
+    /** As written in the PRD: R1, R2, ... */
+    ref: text("ref").notNull(),
+    /** Order within the PRD, from 0. */
+    position: integer("position").notNull(),
+    text: text("text").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("requirements_ref_uq").on(t.prdId, t.ref)],
+);
+
 export const decisionRequests = pgTable("decision_requests", {
   id: uuid("id").primaryKey().defaultRandom(),
   /** Null when the question is about a request that has no story yet. */
@@ -294,4 +350,5 @@ export type User = typeof users.$inferSelect;
 export type DecisionRequest = typeof decisionRequests.$inferSelect;
 export type Request = typeof requests.$inferSelect;
 export type StoryDraft = typeof storyDrafts.$inferSelect;
+export type PrdVersion = typeof prds.$inferSelect;
 export type ModelPricing = typeof modelPricing.$inferSelect;

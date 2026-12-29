@@ -1,7 +1,7 @@
 "use server";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { decide, DecisionError, signOut } from "@hephaestus/core";
+import { decide, DecisionError, RequestError, signOut, submitRequest } from "@hephaestus/core";
 import { db } from "../lib/db";
 import { webEnv } from "../lib/env";
 import { requireUser, SESSION_COOKIE } from "../lib/session";
@@ -34,5 +34,32 @@ export async function decideAction(_prev: DecideState, form: FormData): Promise<
     if (err instanceof DecisionError) return { error: err.message };
     throw err;
   }
-  redirect(`/decisions?answered=${encodeURIComponent(decisionId)}`);
+  // A question about a brief returns to the brief, where its progress shows.
+  const briefId = String(form.get("briefId") ?? "");
+  redirect(UUID.test(briefId) ? `/briefs/${briefId}?answered=1` : `/decisions?answered=${encodeURIComponent(decisionId)}`);
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export interface SubmitBriefState {
+  error?: string;
+  /** What was typed, so a refused brief is not lost. */
+  text?: string;
+}
+
+/** Store a brief for the worker to turn into a PRD. Credentials and email addresses are removed before it is saved. */
+export async function submitBriefAction(_prev: SubmitBriefState, form: FormData): Promise<SubmitBriefState> {
+  const user = await requireUser();
+  const env = webEnv();
+  const text = String(form.get("brief") ?? "");
+  const repo = String(form.get("repo") ?? "");
+  if (repo && !env.repos.includes(repo)) return { error: "That repository is not one Hephaestus watches.", text };
+  let saved: Awaited<ReturnType<typeof submitRequest>>;
+  try {
+    saved = await submitRequest(db, { text, source: "web", repo: repo || undefined, workflow: "intake", userId: user.id }, env.fingerprintKey);
+  } catch (err) {
+    if (err instanceof RequestError) return { error: `${err.message.replace(/^the request/, "The brief")}.`, text };
+    throw err;
+  }
+  redirect(`/briefs/${saved.request.id}${saved.removed ? `?removed=${saved.removed}` : ""}`);
 }
