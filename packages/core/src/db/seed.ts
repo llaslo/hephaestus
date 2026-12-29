@@ -8,7 +8,7 @@ import { PRICING_SEED } from "../pricing-seed.js";
 
 config({ path: join(dirname(fileURLToPath(import.meta.url)), "../../../../.env.local") });
 
-const db = createDb(process.env.DATABASE_URL ?? "postgres://hephaestus:hephaestus@127.0.0.1:5432/hephaestus");
+const db = createDb(process.env.DATABASE_URL ?? "postgres://hephaestus:hephaestus@127.0.0.1:5440/hephaestus");
 
 let added = 0;
 for (const p of PRICING_SEED) {

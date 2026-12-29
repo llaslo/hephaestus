@@ -11,5 +11,5 @@ const globalForDb = globalThis as unknown as { hephDb?: Db };
 export const db: Db =
   globalForDb.hephDb ??
   (globalForDb.hephDb = createDb(
-    process.env.DATABASE_URL ?? "postgres://hephaestus:hephaestus@127.0.0.1:5432/hephaestus",
+    process.env.DATABASE_URL ?? "postgres://hephaestus:hephaestus@127.0.0.1:5440/hephaestus",
   ));
