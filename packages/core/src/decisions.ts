@@ -8,6 +8,7 @@ import { findSecrets, REDACTED } from "./gates/secrets.js";
 import { storyGate } from "./gates/story.js";
 import { isAllowed, type AllowList } from "./auth.js";
 import { canonicalJson, latestPrd, prdHash, type Answer } from "./prds.js";
+import { startStories } from "./delivery.js";
 import { MAX_QUESTIONS, PrdSchema } from "./schemas.js";
 
 /** Stops caused by the factory rather than by what the request says. "Continue" fits only these. */
@@ -44,7 +45,7 @@ export function decisionProblems(ask: Pick<DecisionRequest, "type" | "options" |
   const parsed = DecisionPayloadSchema.safeParse(raw);
   if (!parsed.success) return parsed.error.issues.map((i) => `${i.path.join(".") || "decision"}: ${i.message}`);
   const p = parsed.data;
-  if (p.action === "continue" && !OPERATIONAL_STOPS.has(ask.type)) return ["Continuing would stop at the same question. Rewrite the request instead, or reject it."];
+  if (p.action === "continue" && !ask.options.some((o) => o.key === "continue")) return ["Continuing would stop at the same question. Rewrite the request instead, or reject it."];
   // Each question lists the answers it can take: a PRD cannot be approved in reply to anything but a PRD.
   if (!ask.options.some((o) => o.key === p.action)) return ["That answer does not fit this question. Reload the page and try again."];
   if (p.action === "reject" || p.action === "continue") return [];
@@ -185,7 +186,9 @@ export async function applyDecision(db: Db, requestId: string, key: string | und
               .values({ requestId, workflowRunId: old.id, version: (draft?.version ?? 0) + 1, content: p.prd, contentSha256, ...approval })
               .returning({ id: prds.id });
       await tx.insert(requirements).values(p.prd.requirements.map((r, position) => ({ prdId: approved!.id, ref: r.id, position, text: r.text })));
-      await tx.update(requests).set({ status: "prd_approved", updatedAt: now }).where(eq(requests.id, requestId));
+      const [brief] = await tx.update(requests).set({ status: "prd_approved", updatedAt: now }).where(eq(requests.id, requestId)).returning();
+      // Each requirement goes to the story workflow as a request of its own.
+      await startStories(tx, brief!);
       await tx.update(decisionRequests).set({ consumedAt: now }).where(eq(decisionRequests.id, ask.id));
       return "applied";
     }
@@ -260,6 +263,8 @@ export async function decisionView(db: Db, decisionId: string) {
     /** For a question about a brief: the PRD as it stands, and what the analyst asked. */
     prd: request!.workflow === "intake" ? ((await latestPrd(db, request!.id)) ?? null) : null,
     questions: askedQuestions(ask),
+    /** For a question about one requirement's request: the brief it belongs to. */
+    briefId: request!.workflow === "intake" ? request!.id : request!.parentRequestId,
     role: triage?.decision === "needs-human" ? "" : (triage?.role ?? ""),
     features: features.map((feature, i) => ({ feature, draft: latest.get(i) ?? null })),
     findings: ((ask.context as { lastFindings?: string[] }).lastFindings ?? []) as string[],

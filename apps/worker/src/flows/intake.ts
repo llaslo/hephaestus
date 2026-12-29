@@ -1,5 +1,6 @@
 import {
   applyDecision,
+  briefStories,
   claimRun,
   eq,
   latestPrd,
@@ -10,6 +11,8 @@ import {
   renderAnswers,
   requestLeakCheck,
   schema,
+  storyIssue,
+  traceGate,
   updateRun,
   type Answer,
   type ClaimedRun,
@@ -20,11 +23,18 @@ import {
 } from "@hephaestus/core";
 import { recoverRun, runStep, whileOwned, type FlowDeps, type StepOutcome } from "../step.js";
 
+/** The one thing this workflow does on GitHub. Agents never hold its credentials. */
+export interface IssuePublisher {
+  /** The issue whose body carries `marker`, or a new one. Calling it again must not make a second issue. */
+  proposeIssue(repo: string, issue: { title: string; body: string; marker: string; label: string }): Promise<{ number: number }>;
+}
+
 export interface IntakeDeps extends FlowDeps {
   personas: {
     analyst: Persona & { output: "intake" };
     auditor: Persona & { output: "prd_audit" };
   };
+  issues: IssuePublisher;
 }
 
 /** PRD drafts per brief. After the last one a person gets the PRD with the auditor's findings still on it. */
@@ -50,6 +60,8 @@ const QUESTIONS = {
   runtime_failure: "The agent runtime kept failing. Should this be retried once the cause is fixed?",
   budget: "The next step could exceed the budget for one run. Should it continue with a fresh budget?",
   internal_error: "Hephaestus kept hitting internal errors, described in the worker log. Should this be retried once they are fixed?",
+  untraced: "Some requirements have no story. Should the other stories be published without them?",
+  no_stories: "No requirement has a story, so there is nothing to publish. Should the brief be rejected?",
 } as const;
 
 interface Stop {
@@ -58,6 +70,8 @@ interface Stop {
   operationId: string | null;
   questions?: string[];
   prd?: PrdVersion;
+  /** The requirements without a story that a person is asked to publish without. */
+  untraced?: string[];
 }
 
 /** A stop or a wait ends the run from any depth. */
@@ -67,7 +81,10 @@ class Halt extends Error {
   }
 }
 
-/** Turn a brief into a PRD a person can approve: ask once if it must, then draft and audit until the PRD holds up. */
+/**
+ * Turn a brief into a PRD a person can approve: ask once if it must, then draft and audit until the PRD holds up.
+ * Once the PRD is approved and its requirements have their stories, check traceability and publish them.
+ */
 export async function runIntake(deps: IntakeDeps, requestId: string): Promise<void> {
   const { db, log } = deps;
   const seenAt = new Date();
@@ -109,14 +126,15 @@ export async function runIntake(deps: IntakeDeps, requestId: string): Promise<vo
   );
 }
 
-/** Each pass looks only at the newest PRD version, so it continues from wherever it stopped. Always ends by asking a person. */
-async function intake(deps: IntakeDeps, request: Request, run: ClaimedRun, checkpoint: Checkpoint, ref: string): Promise<never> {
+/** Each pass looks only at the newest PRD version, so it continues from wherever it stopped. Ends by asking a person, or by publishing. */
+async function intake(deps: IntakeDeps, request: Request, run: ClaimedRun, checkpoint: Checkpoint, ref: string): Promise<void> {
   const { db, personas } = deps;
   const common = { run, repo: request.repo, storyRef: ref, leakCheck: requestLeakCheck(request, deps.config.HEPH_FINGERPRINT_KEY) };
   const answers = renderAnswers(checkpoint.answers ?? []);
 
   for (;;) {
     const prd = await latestPrd(db, request.id);
+    if (prd?.approvedAt) return publish(deps, request, run, checkpoint, prd);
 
     if (!prd && checkpoint.questions) {
       const { questions, questionsOperationId } = checkpoint;
@@ -181,6 +199,60 @@ async function intake(deps: IntakeDeps, request: Request, run: ClaimedRun, check
   }
 }
 
+/**
+ * G2, then publishing. Every requirement must trace to a story; when some do not, only a person can
+ * decide to publish without them. Each story becomes one proposed issue, however often this runs.
+ */
+async function publish(deps: IntakeDeps, request: Request, run: ClaimedRun, checkpoint: Checkpoint, prd: PrdVersion): Promise<void> {
+  const { db, config, log } = deps;
+  const items = await briefStories(db, request.id);
+  if (items.some((i) => i.request?.status !== "stories_ready" && i.request?.status !== "rejected")) {
+    throw new Halt({ kind: "wait", reason: "stories are still being written" });
+  }
+  const trace = traceGate(items.map((i) => ({ ref: i.requirement.ref, stories: i.stories.length, why: i.request?.status === "rejected" ? "a person rejected it" : undefined })));
+  const untraced = items.filter((i) => !i.stories.length).map((i) => i.requirement.ref);
+  if (!trace.passed && !(await waived(db, checkpoint, untraced))) {
+    const type = untraced.length === items.length ? "no_stories" : "untraced";
+    throw new Halt({ kind: "stopped", stop: { type, findings: trace.findings, untraced, operationId: null } });
+  }
+
+  const repo = request.repo ?? (config.HEPH_REPOS.length === 1 ? config.HEPH_REPOS[0]! : undefined);
+  if (!repo || !config.HEPH_REPOS.includes(repo)) throw new Error(`brief ${request.id} names no repository in HEPH_REPOS to publish to`);
+  const label = config.HEPH_PROPOSED_LABEL;
+  let published = 0;
+  for (const { requirement, stories } of items) {
+    for (const story of stories) {
+      if (story.storyId) continue;
+      await updateRun(db, run); // still ours? Two workers must not both publish.
+      const issue = storyIssue(story, { prdTitle: prd.content.title, ref: requirement.ref });
+      const { number } = await deps.issues.proposeIssue(repo, { ...issue, label });
+      await db.transaction(async (tx) => {
+        const values = { repo, number, title: issue.title, body: issue.body, labels: [label], approved: false };
+        const [row] = await tx
+          .insert(schema.stories)
+          .values({ ref: `github:${repo}#${number}`, ...values })
+          .onConflictDoUpdate({ target: schema.stories.ref, set: { title: issue.title, body: issue.body, updatedAt: new Date() } })
+          .returning({ id: schema.stories.id });
+        await tx.update(schema.storyDrafts).set({ storyId: row!.id }).where(eq(schema.storyDrafts.id, story.id));
+      });
+      published++;
+    }
+  }
+  await db.transaction(async (tx) => {
+    await updateRun(tx as unknown as Db, run, { status: "succeeded", stage: "published", endedAt: new Date() });
+    await tx.update(schema.requests).set({ status: "published", updatedAt: new Date() }).where(eq(schema.requests.id, request.id));
+  });
+  log("brief published", { storyRef: `request:${request.id}`, repo, issues: published, withoutRequirements: untraced });
+}
+
+/** True when this run began from a person's signed answer to publish without exactly these requirements. */
+async function waived(db: Db, checkpoint: Checkpoint, untraced: string[]): Promise<boolean> {
+  if (!checkpoint.decisionId) return false;
+  const [answer] = await db.select().from(schema.decisionRequests).where(eq(schema.decisionRequests.id, checkpoint.decisionId));
+  const asked = (answer?.context as { untraced?: string[] } | undefined)?.untraced ?? [];
+  return answer?.type === "untraced" && answer.decision === "continue" && asked.length === untraced.length && untraced.every((r) => asked.includes(r));
+}
+
 /** What the analyst is told to fix: its previous PRD, when there is one, and everything found wrong with it. */
 function findingsFor(prd: PrdVersion | undefined, findings: string[]): string {
   if (!findings.length) return "";
@@ -201,7 +273,11 @@ async function askPerson(deps: IntakeDeps, request: Request, run: ClaimedRun, ch
   const options =
     stop.type === "clarify"
       ? [{ key: "answer", label: "Answer the questions" }, reject]
-      : OPERATIONAL_STOPS.has(stop.type)
+      : stop.type === "untraced"
+        ? [{ key: "continue", label: "Publish the other stories without them" }, reject]
+        : stop.type === "no_stories"
+          ? [reject]
+          : OPERATIONAL_STOPS.has(stop.type)
         ? [{ key: "continue", label: "Continue from where it stopped" }, reject]
         : [{ key: "approve_prd", label: "Approve the PRD, with any edits" }, reject];
   const id = await db.transaction(async (tx) => {
@@ -215,7 +291,7 @@ async function askPerson(deps: IntakeDeps, request: Request, run: ClaimedRun, ch
         raisedByOperationId: stop.operationId,
         type: stop.type,
         question: QUESTIONS[stop.type],
-        context: { lastFindings: stop.findings, questions: stop.questions, prdId: stop.prd?.id, prdVersion: stop.prd?.version },
+        context: { lastFindings: stop.findings, questions: stop.questions, prdId: stop.prd?.id, prdVersion: stop.prd?.version, untraced: stop.untraced },
         options,
       })
       .returning({ id: schema.decisionRequests.id });

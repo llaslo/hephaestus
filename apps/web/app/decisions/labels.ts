@@ -5,6 +5,8 @@ const LABELS: Record<string, string> = {
   prd_draft_cap: "PRD still has problems",
   approve_prd: "PRD approved",
   answer: "questions answered",
+  untraced: "requirements without a story",
+  no_stories: "nothing to publish",
 };
 
 export const label = (key: string): string => LABELS[key] ?? key.replaceAll("_", " ");

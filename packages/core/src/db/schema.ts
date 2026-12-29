@@ -105,8 +105,12 @@ export const sessions = pgTable(
   (t) => [uniqueIndex("sessions_token_uq").on(t.tokenSha256)],
 );
 
-/** open: waiting for a worker, or being worked on. The run says which. prd_approved: a brief whose PRD a person approved. */
-export const requestStatusEnum = pgEnum("request_status", ["open", "stories_ready", "needs_human", "rejected", "prd_approved"]);
+/**
+ * open: waiting for a worker, or being worked on. The run says which.
+ * prd_approved: a brief whose PRD a person approved; its requirements are being turned into stories.
+ * published: a brief whose stories are proposed issues.
+ */
+export const requestStatusEnum = pgEnum("request_status", ["open", "stories_ready", "needs_human", "rejected", "prd_approved", "published"]);
 
 /** Which workflow a request goes through. intake: a brief becomes a PRD. refine: one request becomes stories. */
 export const REQUEST_WORKFLOWS = ["refine", "intake"] as const;
@@ -122,6 +126,9 @@ export const requests = pgTable(
     workflow: text("workflow").$type<RequestWorkflow>().notNull().default("refine"),
     /** Who submitted it, when that was a signed-in person. */
     submittedByUserId: uuid("submitted_by_user_id").references(() => users.id),
+    /** Set on a request made from one requirement of an approved PRD: the requirement, and the brief it belongs to. */
+    requirementId: uuid("requirement_id").references((): AnyPgColumn => requirements.id),
+    parentRequestId: uuid("parent_request_id").references((): AnyPgColumn => requests.id),
     /** Where its stories will be published. */
     repo: text("repo"),
     status: requestStatusEnum("status").notNull().default("open"),
@@ -132,7 +139,12 @@ export const requests = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("requests_status_idx").on(t.status, t.createdAt)],
+  (t) => [
+    index("requests_status_idx").on(t.status, t.createdAt),
+    // One request per requirement, however often the fan-out runs.
+    uniqueIndex("requests_requirement_uq").on(t.requirementId),
+    index("requests_parent_idx").on(t.parentRequestId),
+  ],
 );
 
 /** One attempt to take a story or a request through its workflow. */
@@ -255,6 +267,8 @@ export const storyDrafts = pgTable(
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     /** Set when a person approved the story, rather than the reviewer. */
     approvedByUserId: uuid("approved_by_user_id").references(() => users.id),
+    /** The issue this story was published as. */
+    storyId: uuid("story_id").references(() => stories.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("story_drafts_round_uq").on(t.workflowRunId, t.featureIndex, t.round), index("story_drafts_request_idx").on(t.requestId)],
@@ -351,4 +365,5 @@ export type DecisionRequest = typeof decisionRequests.$inferSelect;
 export type Request = typeof requests.$inferSelect;
 export type StoryDraft = typeof storyDrafts.$inferSelect;
 export type PrdVersion = typeof prds.$inferSelect;
+export type Requirement = typeof requirements.$inferSelect;
 export type ModelPricing = typeof modelPricing.$inferSelect;

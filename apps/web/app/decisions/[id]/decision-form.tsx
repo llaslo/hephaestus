@@ -14,11 +14,13 @@ interface Feature {
  */
 export function DecisionForm(props: {
   decisionId: string;
-  /** Set for a question about a brief, which has no plan to correct: continue or reject only. */
+  /** The brief to return to afterwards, for a question about a brief or one of its requirements. */
   briefId?: string;
-  canContinue: boolean;
+  /** What continuing means here, when the question allows it. */
+  continueLabel?: string;
+  /** False for a question about a brief, which has no plan to correct. */
   canProceed: boolean;
-  subject: "request" | "brief";
+  subject: "request" | "brief" | "requirement";
   role: string;
   features: Feature[];
   request: string;
@@ -38,21 +40,22 @@ export function DecisionForm(props: {
       <form action={action} className="inline">
         <input type="hidden" name="decisionId" value={props.decisionId} />
         {props.briefId && <input type="hidden" name="briefId" value={props.briefId} />}
-        {props.canContinue && (
-          <button name="payload" value={JSON.stringify({ action: "continue" })} disabled={pending}>Continue from where it stopped</button>
+        {props.continueLabel && (
+          <button name="payload" value={JSON.stringify({ action: "continue" })} disabled={pending}>{props.continueLabel}</button>
         )}
         <button name="payload" value={JSON.stringify({ action: "reject", note: "" })} disabled={pending}>Reject the {props.subject}</button>
-        {props.canProceed && <span className="muted">or {rewrite ? "rewrite the request" : "correct the plan"} below.</span>}
+        {props.canProceed && <span className="muted">or {rewrite ? `rewrite the ${props.subject}` : "correct the plan"} below.</span>}
       </form>
       {props.canProceed && <>
-      <h2>{rewrite ? "Rewrite the request so it answers the question" : "Correct the plan"}</h2>
+      <h2>{rewrite ? `Rewrite the ${props.subject} so it answers the question` : "Correct the plan"}</h2>
       <p className="muted">
         {rewrite
-          ? "This starts as the original request. Edit it so the question above no longer applies, and say who it is for. Agents then write and review a story from your version."
+          ? `This starts as the original ${props.subject}. Edit it so the question above no longer applies, and say who it is for. Agents then write and review a story from your version.`
           : "These are the role and features the agents worked from. Edit them, keep or edit each story, or clear a story to have it written again."}
       </p>
       <form action={action} className="decision">
         <input type="hidden" name="decisionId" value={props.decisionId} />
+        {props.briefId && <input type="hidden" name="briefId" value={props.briefId} />}
         <input type="hidden" name="payload" value={proceed} />
         <label>
           Who it is for (the role in &quot;As a …&quot;)
@@ -78,7 +81,7 @@ export function DecisionForm(props: {
           <button type="button" onClick={() => setFeatures([...features, { feature: "", story: "" }])}>Add a feature</button>
         </p>
         <p className="muted">Changing a feature clears its story, so the new text is written from scratch.</p>
-        <button type="submit" disabled={pending}>{rewrite ? "Send the rewritten request" : "Approve and continue"}</button>
+        <button type="submit" disabled={pending}>{rewrite ? `Send the rewritten ${props.subject}` : "Approve and continue"}</button>
       </form>
       </>}
     </>

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "./db/client.js";
-import { decisionRequests, operations, prds, requests, requirements, users, workflowRuns, type PrdVersion } from "./db/schema.js";
+import { decisionRequests, operations, prds, requests, users, workflowRuns, type PrdVersion } from "./db/schema.js";
+import { briefStories } from "./delivery.js";
 import type { Prd } from "./schemas.js";
 
 /** JSON with sorted keys, so equal values always give equal text. */
@@ -50,12 +51,15 @@ export async function briefView(db: Db, requestId: string) {
     .from(decisionRequests)
     .where(and(eq(decisionRequests.requestId, requestId), eq(decisionRequests.decision, "approve_prd"), isNull(decisionRequests.consumedAt)));
   const [run] = await db.select().from(workflowRuns).where(eq(workflowRuns.requestId, requestId)).orderBy(desc(workflowRuns.startedAt)).limit(1);
-  const ops = await db.select({ costUsd: operations.costUsd }).from(operations).where(eq(operations.storyRef, `request:${requestId}`));
+  const stories = await briefStories(db, requestId);
+  const refs = [requestId, ...stories.flatMap((s) => (s.request ? [s.request.id] : []))].map((id) => `request:${id}`);
+  const ops = await db.select({ costUsd: operations.costUsd }).from(operations).where(inArray(operations.storyRef, refs));
   return {
     request,
     prd: prd ?? null,
     approver: approver ?? null,
-    requirements: prd?.approvedAt ? await db.select().from(requirements).where(eq(requirements.prdId, prd.id)).orderBy(requirements.position) : [],
+    /** Each requirement of the approved PRD, with its story request and stories. Empty until approval. */
+    requirements: stories,
     /** The question waiting for a person, if there is one. */
     ask: ask ?? null,
     /** A person has approved the PRD, and the worker has not recorded it yet. */

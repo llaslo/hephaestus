@@ -28,6 +28,8 @@ export const ConfigSchema = z.object({
   HEPH_REPOS: csv,
   HEPH_PINNED_REPOS: csv,
   HEPH_APPROVED_LABEL: z.string().default("factory:approved"),
+  /** Put on the issues the factory proposes. A person swaps it for the approved label. */
+  HEPH_PROPOSED_LABEL: z.string().min(1).default("factory:proposed"),
   HEPH_POLL_SECONDS: z.coerce.number().int().positive().default(60),
   HEPH_DEFAULT_RUNTIME: z.enum(RUNTIMES).default("managed"),
   HEPH_MAX_LOCAL_WAIT_SECONDS: z.coerce.number().int().nonnegative().default(300),
@@ -51,9 +53,15 @@ export const ConfigSchema = z.object({
 });
 export type Config = z.infer<typeof ConfigSchema>;
 
+/** Publishing must never approve: an issue proposed with the approved label would be built without a person's say. */
+const checked = ConfigSchema.refine((c) => c.HEPH_PROPOSED_LABEL !== c.HEPH_APPROVED_LABEL, {
+  path: ["HEPH_PROPOSED_LABEL"],
+  message: "must differ from HEPH_APPROVED_LABEL",
+});
+
 /** Validate env at startup; fail fast with every problem listed. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = ConfigSchema.safeParse(env);
+  const parsed = checked.safeParse(env);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n");
     throw new Error(`Invalid configuration (.env.local):\n${issues}`);

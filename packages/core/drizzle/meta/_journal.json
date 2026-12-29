@@ -43,6 +43,13 @@
       "when": 1798561749563,
       "tag": "0005_prds_and_requirements",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798564278529,
+      "tag": "0006_stories_from_requirements",
+      "breakpoints": true
     }
   ]
 }

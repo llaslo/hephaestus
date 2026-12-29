@@ -77,3 +77,32 @@ describe("PRD audit contract", () => {
     expect(prdAuditContract(JSON.stringify({ verdict: "revise", findings: [{ type: "style", detail: "d" }] })).value).toBeNull();
   });
 });
+
+describe("G2 and publishing", async () => {
+  const { loadConfig, storyIssue, storyMarker, traceGate } = await import("../src/index.js");
+
+  it("G2 passes only when every requirement has a story, and says what happened to one that has none", () => {
+    expect(traceGate([{ ref: "R1", stories: 2 }, { ref: "R2", stories: 1 }])).toEqual({ gate: "G2-trace", passed: true, findings: [] });
+    expect(traceGate([{ ref: "R1", stories: 1 }, { ref: "R2", stories: 0, why: "a person rejected it" }, { ref: "R3", stories: 0 }])).toEqual({
+      gate: "G2-trace", passed: false, findings: ["R2 has no story: a person rejected it", "R3 has no story"],
+    });
+  });
+
+  it("a story becomes an issue titled by its heading, with its source and a marker to find it by", () => {
+    const draft = { body: "# Reprint a label\n\nAs a warehouse lead, I want...\n", feature: "Reprint.", requestId: "req-1", featureIndex: 2 };
+    const issue = storyIssue(draft, { prdTitle: "Labels", ref: "R1" });
+    expect(issue.title).toBe("Reprint a label");
+    expect(issue.body).toBe(
+      `As a warehouse lead, I want...\n\n---\nProposed by Hephaestus from requirement R1 of the PRD "Labels". Nothing is built from it until a person approves it.\n${storyMarker("req-1", 2)}`,
+    );
+    expect(issue.marker).toBe("<!-- hephaestus:story:req-1:2 -->");
+    // A story without a heading keeps all its text, and is titled by what was asked for.
+    expect(storyIssue({ ...draft, body: "As a lead..." }, { prdTitle: "Labels", ref: "R1" })).toMatchObject({ title: "Reprint." });
+  });
+
+  it("refuses to start when proposed issues would carry the approved label", () => {
+    const env = { DATABASE_URL: "postgres://u:p@127.0.0.1:5440/d", ANTHROPIC_API_KEY: "k", GITHUB_APP_ID: "1", GITHUB_APP_PRIVATE_KEY_PATH: "/k.pem" };
+    expect(loadConfig(env).HEPH_PROPOSED_LABEL).toBe("factory:proposed");
+    expect(() => loadConfig({ ...env, HEPH_PROPOSED_LABEL: "factory:approved" })).toThrow("HEPH_PROPOSED_LABEL: must differ from HEPH_APPROVED_LABEL");
+  });
+});

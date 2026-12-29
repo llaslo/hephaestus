@@ -72,7 +72,7 @@ pnpm request --file /path/to/brief.txt --repo owner/name
 pnpm request --show <id>          # progress, cost, finished stories, or the question it stopped on
 ```
 
-Triage routes the request. Each feature then gets a story, which a reviewer approves or sends back, up to three drafts. The workflow stops and asks a person when only a person can decide, when a story leaves details as TBD, and when a draft, retry or budget limit is reached. Publishing stories as GitHub issues is still to come.
+Triage routes the request. Each feature then gets a story, which a reviewer approves or sends back, up to three drafts. The workflow stops and asks a person when only a person can decide, when a story leaves details as TBD, and when a draft, retry or budget limit is reached. Only stories that come from a brief's approved PRD are published as GitHub issues.
 
 ### Turn a brief into a PRD
 
@@ -80,12 +80,20 @@ A brief is a rough description of what you need: a paragraph, meeting notes, an 
 
 ```bash
 pnpm request --brief "Warehouse leads need to reprint shipping labels for packed orders."
-pnpm request --brief --file /path/to/brief.txt --repo owner/name
+pnpm request --brief --file /path/to/brief.txt --repo owner/name   # --repo is needed when HEPH_REPOS lists more than one
 ```
 
 The Intake Analyst writes a PRD with numbered requirements. If the brief is too vague, contradicts itself or is not a request for new behaviour, it first asks up to five questions, once; you answer them in the Decision Inbox, and anything you leave unanswered becomes an open question in the PRD. The Requirements Auditor then compares the PRD with the brief, and the analyst redrafts from its findings, up to three drafts.
 
-Every PRD stops for a person. On the approval page you can edit any section, then approve or reject. Approving signs exactly the text you approved: the worker checks the signature, stores that version as approved, and records each requirement. If the auditor still had findings after the third draft, they are shown above the PRD for you to fix. Writing stories from an approved PRD is still to come.
+Every PRD stops for a person. On the approval page you can edit any section, then approve or reject. Approving signs exactly the text you approved: the worker checks the signature, stores that version as approved, and records each requirement. If the auditor still had findings after the third draft, they are shown above the PRD for you to fix.
+
+### From an approved PRD to proposed issues
+
+Approving a PRD starts a story request for each requirement. Each goes through the same triage, writing and review as a request you submit yourself, and stops for a person in the same cases. The brief's page shows each requirement's progress and links to any question waiting for you.
+
+When every requirement has finished, the worker checks that each one has at least one approved story (gate G2). If one has none, for example because you rejected it, publishing stops and asks whether to publish the others without it. Each story then becomes a GitHub issue in the brief's repository, labelled `factory:proposed`, with a footer naming its requirement and PRD.
+
+The factory never applies `factory:approved`: a person swaps the label on GitHub, and only then does an agent work on the issue. Publishing is safe to repeat. Each issue carries a hidden marker, and the worker looks for it among the issues the App has opened before creating one, so a crash or a retry does not create a second issue.
 
 ### Answer questions in the Decision Inbox
 

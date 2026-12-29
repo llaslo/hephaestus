@@ -50,6 +50,7 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     let release = (_: string) => {};
     const deps: IntakeDeps = {
       db, personas,
+      issues: { proposeIssue: async () => { throw new Error("nothing is published before the stories exist"); } },
       policy: { defaultRuntime: "messages", byPersona: {}, byRepo: {}, pinnedRepos: [] },
       config: { HEPH_DAILY_BUDGET_USD: 1e6, HEPH_RUN_BUDGET_USD: 100, HEPH_MAX_LOCAL_WAIT_SECONDS: 0, HEPH_FINGERPRINT_KEY: FP, HEPH_APPROVAL_KEY: KEY, HEPH_ALLOWED_GITHUB_USERS: allowed, ...opts.config } as Config,
       log: () => undefined,
@@ -125,7 +126,7 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     await Promise.all([t.go(), t.go()]);
     expect(t.calls).toHaveLength(2);
     expect((await t.runs()).map((r) => r.status)).toEqual(["blocked"]);
-    expect(await briefView(db, t.id)).toMatchObject({ prd: { version: 1 }, approver: { login: "alice" }, ask: null, costUsd: 0.014, requirements: [{ ref: "R1" }, { ref: "R2" }] });
+    expect(await briefView(db, t.id)).toMatchObject({ prd: { version: 1 }, approver: { login: "alice" }, ask: null, costUsd: 0.014, requirements: [{ requirement: { ref: "R1" } }, { requirement: { ref: "R2" } }] });
     expect((await briefList(db)).find((b) => b.request.id === t.id)).toMatchObject({ title: "Reprint labels", request: { status: "prd_approved" } });
   });
 
