@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { PgBoss } from "pg-boss";
 import {
+  advanceBriefs,
   createDb,
   currentPrice,
   loadConfig,
@@ -122,6 +123,9 @@ async function main() {
   await boss.work(POLL_QUEUE, async () => {
     const reaped = await reapStaleRuns(db);
     if (reaped.length) log("recovered abandoned runs", { runs: reaped });
+    // Approved briefs: start their stories, or reopen one whose stories are all finished so it is published.
+    const ready = await advanceBriefs(db);
+    if (ready.length) log("briefs ready to publish", { briefs: ready });
     for (const { id: requestId, workflow } of await openRequests(db)) {
       await boss.send(REQUEST_QUEUES[workflow], { requestId }, { singletonKey: requestId, retryLimit: 0 });
     }
@@ -161,7 +165,7 @@ async function main() {
 
   await boss.work<{ requestId: string }>(INTAKE_QUEUE, async (jobs) => {
     for (const job of jobs) {
-      await runIntake({ db, runtimes, personas: intakePersonas, policy, config, log }, job.data.requestId);
+      await runIntake({ db, runtimes, personas: intakePersonas, issues: github, policy, config, log }, job.data.requestId);
     }
   });
 

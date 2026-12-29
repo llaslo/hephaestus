@@ -43,6 +43,7 @@ const isWaiting = (i: Issue) => !i.labels.some((l) => l === LABELS.done || l ===
 export class GitHubAdapter {
   private readonly app: App;
   private readonly clients = new Map<string, Octokit>();
+  private botLogin: string | undefined;
 
   private constructor(app: App) {
     this.app = app;
@@ -108,6 +109,25 @@ export class GitHubAdapter {
     for (const name of remove) {
       await gh.rest.issues.removeLabel({ owner, repo, issue_number: issue, name }).catch(() => undefined);
     }
+  }
+
+  /**
+   * Open an issue that proposes a story, unless one carrying `marker` already exists. The search is
+   * over every issue this App has opened, open or closed and whatever its labels are now, so a retry
+   * after a crash, or after a person has approved or closed the issue, never makes a second one.
+   */
+  async proposeIssue(repoFull: string, issue: { title: string; body: string; marker: string; label: string }): Promise<{ number: number }> {
+    const { gh, owner, repo } = await this.client(repoFull);
+    if (!this.botLogin) {
+      const { data: app } = await this.app.octokit.request("GET /app");
+      if (!app?.slug) throw new Error("could not read the GitHub App's name");
+      this.botLogin = `${app.slug}[bot]`;
+    }
+    const mine = await gh.paginate(gh.rest.issues.listForRepo, { owner, repo, state: "all", creator: this.botLogin, per_page: 100 });
+    const existing = mine.find((i) => !i.pull_request && (i.body ?? "").includes(issue.marker));
+    if (existing) return { number: existing.number };
+    const { data } = await gh.rest.issues.create({ owner, repo, title: issue.title, body: issue.body, labels: [issue.label] });
+    return { number: data.number };
   }
 
   async comment(repoFull: string, issue: number, body: string): Promise<void> {

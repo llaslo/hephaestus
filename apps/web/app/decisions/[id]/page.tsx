@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { decisionView, OPERATIONAL_STOPS, PrdSchema } from "@hephaestus/core";
+import { decisionView, PrdSchema } from "@hephaestus/core";
 import { db } from "../../../lib/db";
 import { requireUser } from "../../../lib/session";
 import { AnswersForm } from "./answers-form";
@@ -15,23 +15,23 @@ export default async function DecisionPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const view = await decisionView(db, id);
   if (!view) notFound();
-  const { ask, request, role, features, findings, prd, questions } = view;
+  const { ask, request, role, features, findings, prd, questions, briefId } = view;
   const brief = request.workflow === "intake";
   const can = (action: string) => ask.options.some((o) => o.key === action);
   return (
     <section className="narrow">
       <p className="muted">
         Stopped because: {label(ask.type)}
-        {brief && <> · <Link href={`/briefs/${request.id}`}>Back to the brief</Link></>}
+        {briefId && <> · <Link href={`/briefs/${briefId}`}>Back to the brief</Link></>}
       </p>
       <h1>{ask.question}</h1>
       {findings.length > 0 && (
         <>
-          {prd && <p>What the auditor found in the PRD below:</p>}
+          {prd && !prd.approvedAt && <p>What the auditor found in the PRD below:</p>}
           <ul>{findings.map((f) => <li key={f}>{f}</li>)}</ul>
         </>
       )}
-      <h2>{brief ? "The brief" : "The request"}</h2>
+      <h2>{brief ? "The brief" : request.requirementId ? "The requirement" : "The request"}</h2>
       <blockquote>{request.body}</blockquote>
       {ask.status !== "open" ? (
         <p className="muted">Answered: {label(ask.decision ?? "")}{ask.decidedBy ? ` by ${ask.decidedBy}` : ""}{ask.decidedAt ? ` on ${ask.decidedAt.toISOString().slice(0, 16).replace("T", " ")}` : ""}.</p>
@@ -43,10 +43,10 @@ export default async function DecisionPage({ params }: { params: Promise<{ id: s
       ) : (
         <DecisionForm
           decisionId={ask.id}
-          briefId={brief ? request.id : undefined}
-          canContinue={OPERATIONAL_STOPS.has(ask.type)}
+          briefId={briefId ?? undefined}
+          continueLabel={ask.options.find((o) => o.key === "continue")?.label}
           canProceed={can("proceed")}
-          subject={brief ? "brief" : "request"}
+          subject={brief ? "brief" : request.requirementId ? "requirement" : "request"}
           role={role}
           request={request.body}
           // Approved stories are offered for you to keep or edit. Unapproved drafts are not: their reviewer found problems.

@@ -120,7 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-in (integration)", async () => 
     await expect(brief("Leads need to reprint labels.")).rejects.toThrow("redirect /login");
     await signIn();
     expect(await brief("   ")).toEqual({ error: "The brief is empty.", text: "   " });
-    expect(await brief("Reprint labels.", "someone/else")).toMatchObject({ error: "That repository is not one Hephaestus watches." });
+    expect(await brief("Reprint labels.", "someone/else")).toMatchObject({ error: "Choose a repository that Hephaestus watches." });
 
     const to = await brief("Leads need to reprint labels. Test login password: hunter2secret").catch((err: Error) => err.message);
     const id = /^redirect \/briefs\/([0-9a-f-]{36})\?removed=1$/.exec(String(to))?.[1];

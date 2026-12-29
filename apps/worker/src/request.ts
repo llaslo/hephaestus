@@ -34,10 +34,13 @@ try {
 async function submit() {
   if (Boolean(values.file) === Boolean(positionals.length)) throw new Error('give the request as "text" or with --file, not both');
   if (values.repo && !config.HEPH_REPOS.includes(values.repo)) throw new Error(`${values.repo} is not in HEPH_REPOS`);
+  // A brief's stories are published, so it must say where. With one repository configured there is no choice to make.
+  const repo = values.repo ?? (values.brief && config.HEPH_REPOS.length === 1 ? config.HEPH_REPOS[0] : undefined);
+  if (values.brief && !repo) throw new Error("a brief needs --repo: its stories are proposed there as issues");
   const text = values.file ? await readFile(resolve(process.env.INIT_CWD ?? ".", values.file), "utf8") : positionals.join(" ");
   const { request, removed } = await submitRequest(
     db,
-    { text, source: "cli", repo: values.repo, workflow: values.brief ? "intake" : "refine" },
+    { text, source: "cli", repo, workflow: values.brief ? "intake" : "refine" },
     config.HEPH_FINGERPRINT_KEY,
   );
   console.log(`Submitted ${request.id}`);

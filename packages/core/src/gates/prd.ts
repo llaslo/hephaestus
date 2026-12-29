@@ -40,3 +40,12 @@ export function renderPrd(prd: Prd): string {
  * The database stores a PRD with its keys reordered, so this is not the same as stringifying a row.
  */
 export const prdJson = (prd: Prd): string => JSON.stringify(PrdSchema.parse(prd), null, 2);
+
+/**
+ * G2: every requirement of the approved PRD traces to at least one approved story.
+ * `why` says what happened to a requirement that has none.
+ */
+export function traceGate(requirements: { ref: string; stories: number; why?: string }[]): GateVerdict {
+  const findings = requirements.filter((r) => r.stories === 0).map((r) => `${r.ref} has no story${r.why ? `: ${r.why}` : ""}`);
+  return { gate: "G2-trace", passed: findings.length === 0, findings };
+}

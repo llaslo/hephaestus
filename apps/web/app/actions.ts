@@ -53,10 +53,10 @@ export async function submitBriefAction(_prev: SubmitBriefState, form: FormData)
   const env = webEnv();
   const text = String(form.get("brief") ?? "");
   const repo = String(form.get("repo") ?? "");
-  if (repo && !env.repos.includes(repo)) return { error: "That repository is not one Hephaestus watches.", text };
+  if (!env.repos.includes(repo)) return { error: "Choose a repository that Hephaestus watches.", text };
   let saved: Awaited<ReturnType<typeof submitRequest>>;
   try {
-    saved = await submitRequest(db, { text, source: "web", repo: repo || undefined, workflow: "intake", userId: user.id }, env.fingerprintKey);
+    saved = await submitRequest(db, { text, source: "web", repo, workflow: "intake", userId: user.id }, env.fingerprintKey);
   } catch (err) {
     if (err instanceof RequestError) return { error: `${err.message.replace(/^the request/, "The brief")}.`, text };
     throw err;
