@@ -1,13 +1,14 @@
 # Writes one user story for one feature request, or fixes a draft from the reviewer's findings.
-# The prompt is the evaluated certification text, unchanged. Any edit is a new version: add a
-# file, raise `version`, and run the evals again before switching.
+# v6 is the evaluated certification text with one change, made after a real request: one singular role, and a reason
+# that is not the task restated.
+# Any edit is a new version: add a file, raise `version`, and run the evals again before switching.
 name: story-writer
-version: 5
+version: 6
 category: story_writing
 defaultTier: sonnet
 runtime: messages
 maxTurns: 1
 budgetUsd: 0.20
 timeoutSeconds: 300
-prompt: prompts/story-writer.v5.md
+prompt: prompts/story-writer.v6.md
 output: story
