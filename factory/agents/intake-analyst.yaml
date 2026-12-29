@@ -4,7 +4,7 @@
 name: intake-analyst
 version: 1
 category: strategic_planning
-defaultTier: sonnet
+defaultTier: haiku   # scored 96.3% on Haiku, 2026-12-29 (evals/SCORES.md)
 runtime: messages
 maxTurns: 1
 budgetUsd: 0.30

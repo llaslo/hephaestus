@@ -4,7 +4,7 @@
 name: triage
 version: 3
 category: triage
-defaultTier: sonnet
+defaultTier: haiku   # scored 100.0% on Haiku, 2026-12-29 (evals/SCORES.md)
 runtime: messages
 maxTurns: 1
 budgetUsd: 0.20

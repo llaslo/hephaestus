@@ -5,7 +5,7 @@
 name: story-writer
 version: 6
 category: story_writing
-defaultTier: sonnet
+defaultTier: haiku   # scored 99.1% on Haiku, 2026-12-29 (evals/SCORES.md)
 runtime: messages
 maxTurns: 1
 budgetUsd: 0.20

@@ -1,10 +1,10 @@
 /** The brief-to-PRD workflow with scripted agents, and a person's answers and approval, against a real PostgreSQL. */
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  allowList, applyDecision, briefList, briefView, createDb, decide, decisionView, eq, loadPersonas, prdHash, reapStaleRuns, schema, signIn, sql, submitRequest,
+  allowList, applyDecision, briefList, briefView, createDb, decide, decisionView, eq, prdHash, reapStaleRuns, schema, signIn, sql, submitRequest,
   type AgentTask, type Config, type DecisionPayload, type Prd,
 } from "@hephaestus/core";
+import { loadTestPersonas } from "./personas.js";
 import { MAX_PRD_DRAFTS, runIntake, type IntakeDeps } from "../src/flows/intake.js";
 import { runRefine, type RefineDeps } from "../src/flows/refine.js";
 
@@ -35,7 +35,7 @@ type Step = string | "HANG";
 
 describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
   const db = createDb(url!);
-  const all = await loadPersonas(join(import.meta.dirname, "../../../factory/agents"));
+  const all = await loadTestPersonas();
   const personas = { analyst: all.get("intake-analyst"), auditor: all.get("requirements-auditor") } as IntakeDeps["personas"];
   let githubId = Math.floor(Math.random() * 1e9);
   const ALICE = githubId++;

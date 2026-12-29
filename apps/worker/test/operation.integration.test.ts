@@ -1,10 +1,10 @@
 /** Each ported agent once, with a scripted runtime, against a real PostgreSQL. */
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  createDb, eq, loadPersonas, promptHash, route, schema,
+  createDb, eq, promptHash, route, schema,
   type AgentTask, type OutputName, type Persona,
 } from "@hephaestus/core";
+import { loadTestPersonas } from "./personas.js";
 import { runOperation, type OperationRequest } from "../src/operation.js";
 
 const url = process.env.DATABASE_URL;
@@ -18,7 +18,7 @@ const STORY = [
 
 describe.skipIf(!url)("running one operation (integration)", async () => {
   const db = createDb(url!);
-  const personas = await loadPersonas(join(import.meta.dirname, "../../../factory/agents"));
+  const personas = await loadTestPersonas();
 
   async function run(name: string, input: Record<string, string>, finalText: string, extra: Partial<OperationRequest<OutputName>> = {}, stopReason = "end_turn") {
     const persona = personas.get(name) as Persona;

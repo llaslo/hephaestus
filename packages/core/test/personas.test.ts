@@ -23,18 +23,18 @@ describe("persona files", () => {
   it("runs the ported agents on the exact prompts that were evaluated", async () => {
     const personas = await loadPersonas(AGENTS);
     // The reviewer's hash is the certification repo's file at 44b015e; triage v3 and writer v6 changed it (see evals/SCORES.md).
-    // If one changes, it needs a new version and new evals.
+    // If one changes, it needs a new version and new evals. The tier is the cheapest that scored 95% on the agent's suite.
     const expected = [
-      ["triage", 3, "triage", ["request"], "89027d49e0e5a20714e0591ff8e3ede643ced72d1471e7e62375d561a9a7a7be"],
-      ["story-writer", 6, "story", ["request", "findings"], "c7603c2d3ce3a9c33bb39334b9cc8c7c071f713c3b3b3630893ea9dc1524dbfe"],
-      ["story-reviewer", 2, "story_review", ["request", "story"], "47d5871b717133185810dc99f124977a3d9076a3b0b5a1b84c93d174e26ab43d"],
+      ["triage", 3, "triage", ["request"], "89027d49e0e5a20714e0591ff8e3ede643ced72d1471e7e62375d561a9a7a7be", "haiku"],
+      ["story-writer", 6, "story", ["request", "findings"], "c7603c2d3ce3a9c33bb39334b9cc8c7c071f713c3b3b3630893ea9dc1524dbfe", "haiku"],
+      ["story-reviewer", 2, "story_review", ["request", "story"], "47d5871b717133185810dc99f124977a3d9076a3b0b5a1b84c93d174e26ab43d", "sonnet"],
       // New in Hephaestus, with no certification baseline.
-      ["intake-analyst", 1, "intake", ["brief", "answers", "findings"], "42d001d86c37cf379f7d5b6994be8a333179717c14a34013f2d70b3975dd25a6"],
-      ["requirements-auditor", 1, "prd_audit", ["brief", "prd"], "ce57b70b8ce9abd50ddd36309736c9af3595b6045f3b59da4b4675b1ce0d0495"],
+      ["intake-analyst", 1, "intake", ["brief", "answers", "findings"], "42d001d86c37cf379f7d5b6994be8a333179717c14a34013f2d70b3975dd25a6", "haiku"],
+      ["requirements-auditor", 1, "prd_audit", ["brief", "prd"], "ce57b70b8ce9abd50ddd36309736c9af3595b6045f3b59da4b4675b1ce0d0495", "sonnet"],
     ] as const;
-    for (const [name, version, output, variables, hash] of expected) {
+    for (const [name, version, output, variables, hash, defaultTier] of expected) {
       const p = personas.get(name)!;
-      expect(p).toMatchObject({ version, output, runtime: "messages", defaultTier: "sonnet", tools: [] });
+      expect(p).toMatchObject({ version, output, runtime: "messages", defaultTier, tools: [] });
       expect(promptVariables(p.promptTemplate!)).toEqual(variables);
       expect(promptHash(p.promptTemplate!)).toBe(hash);
     }

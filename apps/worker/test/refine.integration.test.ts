@@ -1,10 +1,10 @@
 /** The request-to-story workflow with scripted agents, against a real PostgreSQL. */
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  createDb, desc, eq, loadPersonas, providerBusy, reapStaleRuns, RuntimeFailure, schema, sql, submitRequest,
+  createDb, desc, eq, providerBusy, reapStaleRuns, RuntimeFailure, schema, sql, submitRequest,
   type AgentRunResult, type AgentTask, type Config, type StoryReview,
 } from "@hephaestus/core";
+import { loadTestPersonas } from "./personas.js";
 import { MAX_ROUNDS, runRefine, type RefineDeps } from "../src/flows/refine.js";
 import { MAX_REFUSALS } from "../src/step.js";
 
@@ -29,7 +29,7 @@ type Step = string | Error | Partial<AgentRunResult> | "HANG";
 
 describe.skipIf(!url)("request-to-story workflow (integration)", async () => {
   const db = createDb(url!);
-  const all = await loadPersonas(join(import.meta.dirname, "../../../factory/agents"));
+  const all = await loadTestPersonas();
   const personas = { triage: all.get("triage"), writer: all.get("story-writer"), reviewer: all.get("story-reviewer") } as RefineDeps["personas"];
 
   async function setup(steps: Step[], opts: { text?: string; config?: Partial<Config> } = {}) {

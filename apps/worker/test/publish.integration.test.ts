@@ -1,10 +1,10 @@
 /** From an approved PRD to proposed issues: one story request per requirement, G2, and publishing, against a real PostgreSQL. */
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  advanceBriefs, allowList, briefStories, createDb, decide, eq, loadPersonas, schema, signIn, storyMarker, submitRequest,
+  advanceBriefs, allowList, briefStories, createDb, decide, eq, schema, signIn, storyMarker, submitRequest,
   type AgentTask, type Config, type DecisionPayload, type Prd,
 } from "@hephaestus/core";
+import { loadTestPersonas } from "./personas.js";
 import { runIntake, type IntakeDeps } from "../src/flows/intake.js";
 import { runRefine, type RefineDeps } from "../src/flows/refine.js";
 
@@ -34,7 +34,7 @@ const APPROVE = JSON.stringify({ verdict: "approve", findings: [] });
 
 describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () => {
   const db = createDb(url!);
-  const all = await loadPersonas(join(import.meta.dirname, "../../../factory/agents"));
+  const all = await loadTestPersonas();
   let githubId = Math.floor(Math.random() * 1e9);
   const allowed = allowList(`${githubId}:alice`);
   const person = () => signIn(db, { id: githubId, login: "alice" }, allowed);
