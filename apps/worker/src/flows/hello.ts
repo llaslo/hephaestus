@@ -17,7 +17,7 @@ import {
   type GateVerdict,
   type Persona,
 } from "@hephaestus/core";
-import { MAX_CRASHES, MAX_ERRORS, placeOrHold, runStep, whileOwned, type FlowDeps, type StepStop } from "../step.js";
+import { MAX_ERRORS, placeOrHold, runStep, whileOwned, type FlowDeps, type StepStop } from "../step.js";
 import { LABELS, type GitHubAdapter, type Issue } from "../github.js";
 
 export interface HelloDeps extends FlowDeps {
@@ -129,7 +129,7 @@ function stopQuestion(type: StepStop["type"], issue: number, config: Config): Pi
   switch (type) {
     case "runtime_failure":
       return {
-        question: `The agent runtime failed ${MAX_CRASHES} times on #${issue}. How should we proceed?`,
+        question: `The agent runtime kept failing on #${issue}. How should we proceed?`,
         options: [
           { key: "A", label: "Fix the runtime, then retry" },
           { key: "B", label: "Hand to a human engineer" },

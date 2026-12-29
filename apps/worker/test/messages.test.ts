@@ -102,6 +102,20 @@ describe("messages runtime", () => {
     expect(err.partial.usage).toMatchObject({ inputTokens: 0, outputTokens: 0 });
   });
 
+  it("marks a rate limit or an overloaded API as busy, and no other rejection", async () => {
+    const rejected = (status: number) => failure(runtime(Response.json({ type: "error", error: { type: "x", message: "no" } }, { status })).rt);
+    for (const status of [429, 529]) {
+      const err = await rejected(status);
+      expect(err.busy).toBe(true);
+      expect(err.partial.usage).toMatchObject({ inputTokens: 0, outputTokens: 0 });
+    }
+    expect((await rejected(400)).busy).toBe(false);
+    expect((await rejected(500)).busy).toBe(false);
+    // Once the answer has started, tokens were spent: that is a crash with an unknown cost.
+    const error = { type: "error", error: { type: "overloaded_error", message: "busy" } };
+    expect((await failure(runtime([start, error]).rt)).busy).toBe(false);
+  });
+
   it("records the cost as unknown when the answer is lost part-way", async () => {
     expect((await failure(runtime([start], "break").rt)).partial.usage).toBeUndefined();
     const error = { type: "error", error: { type: "overloaded_error", message: "busy" } };

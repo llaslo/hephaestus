@@ -128,6 +128,7 @@ pnpm --filter @hephaestus/worker agent story-writer request=@/path/to/request.tx
 - **One operation = one ledger row**, written *before* the agent runs so crashes still leave a trace.
 - **Escalation is evidence-driven.** Two attempts per tier, gate findings fed back into the retry, automatic escalation stops at Opus, and Fable needs a human decision.
 - **Crashes are not evidence.** A runtime crash or timeout retries on the same tier; three in one run raise a Decision Request.
+- **A busy provider is not a crash.** When the API is rate limiting or overloaded (429 or 529), the run pauses and tries again at the next poll. It asks a person only after 30 refusals of one step.
 - **Budgets assume the worst.** The daily and per-run caps are checked before every attempt. A running operation, or one whose cost was lost, counts at its full allowance, and the ledger shows a lost cost as `unknown`, not $0.
 - **Runs survive restarts.** PostgreSQL decides which runs are alive. An abandoned run is recovered after about three minutes and continues from its ledger history; accepted work is republished, not redone.
 - **Paid work is saved once.** An agent's result and its ledger row are written in one transaction, so a restart repeats at most the step that was interrupted.

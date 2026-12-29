@@ -2,10 +2,11 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  createDb, desc, eq, loadPersonas, reapStaleRuns, RuntimeFailure, schema, sql, submitRequest,
+  createDb, desc, eq, loadPersonas, providerBusy, reapStaleRuns, RuntimeFailure, schema, sql, submitRequest,
   type AgentRunResult, type AgentTask, type Config, type StoryReview,
 } from "@hephaestus/core";
 import { MAX_ROUNDS, runRefine, type RefineDeps } from "../src/flows/refine.js";
+import { MAX_REFUSALS } from "../src/step.js";
 
 const url = process.env.DATABASE_URL;
 const KEY = "k".repeat(32);
@@ -207,6 +208,34 @@ describe.skipIf(!url)("request-to-story workflow (integration)", async () => {
     const bad = await setup([READY, boom(), boom(), boom()]);
     await bad.go();
     expect(await bad.asks()).toMatchObject([{ type: "runtime_failure" }]);
+  });
+
+  it("a busy provider pauses the run, costs nothing and is not a crash", async () => {
+    const busy = () => providerBusy("Messages API error 429: rate limited");
+    const boom = () => new RuntimeFailure("boom", { usage });
+    // Four refusals and two crashes on one step: more failures than the crash limit, but only two are crashes.
+    const t = await setup([READY, busy(), busy(), boom(), busy(), boom(), busy(), story("One"), APPROVE]);
+    await t.go();
+    expect(await t.status()).toBe("open");
+    expect((await t.runs()).map((r) => r.status)).toEqual(["queued"]);
+    expect(await t.asks()).toEqual([]);
+    expect(t.calls).toHaveLength(2); // it did not ask again at once
+    expect(t.logs.some((l) => l.startsWith("run paused") && l.includes("429"))).toBe(true);
+    for (let i = 0; i < 4; i++) await t.go(); // later polls: a crash retries at once, a refusal waits
+    expect(await t.status()).toBe("stories_ready");
+    expect(await t.runs()).toHaveLength(1);
+    const refused = (await t.ops()).filter((o) => o.status === "cancelled");
+    expect(refused.map((o) => [o.step, o.costUsd, o.costSource === "unknown"])).toEqual(Array(4).fill(["f1-write-1", "0.000000", false]));
+    expect(refused[0]!.error).toContain("429");
+  });
+
+  it("a provider that stays busy asks a person in the end", async () => {
+    const t = await setup(Array.from({ length: MAX_REFUSALS }, () => providerBusy("Messages API error 529: overloaded")));
+    for (let i = 0; i < MAX_REFUSALS; i++) await t.go();
+    expect(await t.status()).toBe("open");
+    await t.go();
+    expect(t.calls).toHaveLength(MAX_REFUSALS);
+    expect(await t.asks()).toMatchObject([{ type: "runtime_failure", context: { lastFindings: [expect.stringContaining(`refused the request ${MAX_REFUSALS} times`)] } }]);
   });
 
   // triage, write 1, review 1 (revise), write 2, review 2

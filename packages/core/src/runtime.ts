@@ -1,4 +1,4 @@
-import type { Usage } from "./pricing.js";
+import { emptyUsage, type Usage } from "./pricing.js";
 import type { RuntimeKind } from "./placement.js";
 
 /** Everything a runtime needs to run one operation. */
@@ -43,9 +43,24 @@ export class RuntimeFailure extends Error {
   constructor(
     message: string,
     readonly partial: Partial<AgentRunResult> = {},
+    /** See `providerBusy`. */
+    readonly busy = false,
   ) {
     super(message);
   }
+}
+
+/** HTTP statuses that mean "not now": the provider is rate limiting us (429) or overloaded (529). */
+export function isBusyStatus(status: number | undefined): boolean {
+  return status === 429 || status === 529;
+}
+
+/**
+ * The provider refused the request because of load, before anything ran. It cost nothing and says
+ * nothing about the task or the runtime, so the run waits and tries again instead of counting a crash.
+ */
+export function providerBusy(message: string): RuntimeFailure {
+  return new RuntimeFailure(message, { usage: emptyUsage() }, true);
 }
 
 /** Stop reasons that mean the runtime failed, as opposed to the model finishing with a bad answer. */

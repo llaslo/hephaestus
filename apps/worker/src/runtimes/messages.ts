@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import {
   emptyUsage,
+  isBusyStatus,
+  providerBusy,
   RuntimeFailure,
   tokenCostUsd,
   type AgentRunResult,
@@ -56,6 +58,7 @@ export class MessagesRuntime implements AgentRuntime {
       if (abort.signal.aborted) throw new RuntimeFailure(`timed out after ${task.timeoutMs}ms`, { stopReason: "timeout" });
       // An HTTP error before any output is not billed. After that, the tokens spent are unknown.
       const rejected = !started && err instanceof Anthropic.APIError && err.status !== undefined;
+      if (rejected && isBusyStatus(err.status)) throw providerBusy(describe(err));
       throw new RuntimeFailure(describe(err), rejected ? { usage: emptyUsage() } : {});
     } finally {
       clearTimeout(timer);

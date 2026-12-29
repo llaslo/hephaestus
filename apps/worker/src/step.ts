@@ -32,6 +32,11 @@ export interface FlowDeps {
 
 /** Runtime crashes tolerated per step. They retry on the same model tier and never escalate. */
 export const MAX_CRASHES = 3;
+/**
+ * Times one step may be refused by a rate-limiting or overloaded provider. Each refusal pauses the
+ * run until the next poll, so with the default poll this is about half an hour of waiting.
+ */
+export const MAX_REFUSALS = 30;
 /** Unexpected control-plane errors (GitHub, database) tolerated per run. */
 export const MAX_ERRORS = 3;
 
@@ -77,6 +82,11 @@ export async function runStep<K extends OutputName>(deps: FlowDeps, req: StepReq
     if (history.crashes >= MAX_CRASHES) {
       return stopped("runtime_failure", [`The agent runtime crashed or timed out ${history.crashes} times.`]);
     }
+    if (history.refusals >= MAX_REFUSALS) {
+      return stopped("runtime_failure", [
+        `The model provider refused the request ${history.refusals} times because it was rate limiting or overloaded.`,
+      ]);
+    }
     const decision = route({
       category: persona.category,
       attempt: history.gateFailures + 1,
@@ -119,6 +129,8 @@ export async function runStep<K extends OutputName>(deps: FlowDeps, req: StepReq
     if (outcome.kind === "passed") {
       return { kind: "passed", operationId: outcome.operationId, model: decision.model, value: outcome.value };
     }
+    // Asking again at once would be refused again. The pause is the backoff; the limit is checked on resume.
+    if (outcome.kind === "refused") return { kind: "wait", reason: `the model provider is busy: ${outcome.error.slice(0, 200)}` };
   }
 }
 

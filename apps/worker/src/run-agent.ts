@@ -73,7 +73,7 @@ const [row] = await db.select().from(schema.operations).where(eq(schema.operatio
 if (outcome.kind === "passed") {
   console.log(typeof outcome.value === "string" ? outcome.value : JSON.stringify(outcome.value, null, 2));
 } else {
-  console.error(outcome.kind === "crashed" ? outcome.error : outcome.verdict);
+  console.error(outcome.kind === "failed_gate" ? outcome.verdict : outcome.error);
 }
 console.error(
   `\n${outcome.kind} · ${row?.model} · ${row?.inputTokens} in, ${row?.outputTokens} out · ` +

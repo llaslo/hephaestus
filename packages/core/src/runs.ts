@@ -123,6 +123,8 @@ export interface RunHistory {
   attempts: number;
   gateFailures: number;
   crashes: number;
+  /** Attempts the provider refused because of load. They are waited out, and are not crashes. */
+  refusals: number;
   lastOperationId: string | null;
   /** Findings to feed into the next attempt. */
   feedback: string[];
@@ -141,6 +143,7 @@ export async function runHistory(db: Db, runId: string, step: string): Promise<R
     attempts: ops.length,
     gateFailures: ops.filter((o) => o.status === "failed_gate").length,
     crashes: ops.filter((o) => o.status === "failed_error").length,
+    refusals: ops.filter((o) => o.status === "cancelled").length,
     lastOperationId: ops.at(-1)?.id ?? null,
     feedback: (judged?.gateVerdict as { findings?: string[] } | null)?.findings ?? [],
   };
