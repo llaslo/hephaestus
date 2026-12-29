@@ -1,0 +1,13 @@
+# Turns a rough brief into a PRD, or asks what it must know first.
+# New in Hephaestus: there is no certification baseline. Any edit to the prompt is a new version:
+# add a file, raise `version`, and run the evals again before switching.
+name: intake-analyst
+version: 1
+category: strategic_planning
+defaultTier: sonnet
+runtime: messages
+maxTurns: 1
+budgetUsd: 0.30
+timeoutSeconds: 300
+prompt: prompts/intake-analyst.v1.md
+output: intake

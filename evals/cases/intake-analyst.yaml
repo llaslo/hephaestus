@@ -1,0 +1,227 @@
+# Intake Analyst: does it ask only when it must, and draft a PRD that says what the brief says?
+# New in Hephaestus: the cases and expected results were written before the prompt.
+# The agent runs through production code (evals/src/provider.ts), and the checks are the real gates.
+# Run with: pnpm eval intake-analyst
+#   Contract  the output passes the production gate, including G1's code checks
+#   Action    ask or draft, as the brief requires
+#   Shape     draft cases: the number of requirements, the role, and open questions where expected
+#   Fidelity  judged: a draft adds nothing and drops nothing; questions are needed and unanswered
+description: intake-analyst
+prompts:
+  - id: persona-prompt
+    label: intake-analyst
+    raw: "(the provider renders the persona's own prompt file)"
+providers:
+  - file://../dist/provider.js
+evaluateOptions:
+  repeat: 2
+  maxConcurrency: 4
+defaultTest:
+  options:
+    # The judge stays the same when the agent's model changes, so scores can be compared.
+    provider: anthropic:messages:claude-sonnet-5-5
+  assert:
+    - type: javascript
+      metric: Contract
+      value: file://../dist/adapters.js:intakeContract
+    - type: javascript
+      metric: Action
+      value: file://../dist/adapters.js:intakeAction
+    - type: javascript
+      metric: Shape
+      value: file://../dist/adapters.js:intakeShape
+    - type: llm-rubric
+      metric: Fidelity
+      value: |
+        You are checking an analyst's response to this brief:
+
+        <brief>
+        {{brief}}
+        </brief>
+
+        <answers_to_earlier_questions>
+        {{answers}}
+        </answers_to_earlier_questions>
+
+        The response is JSON: either questions for the requester ("action": "ask") or a drafted
+        PRD ("action": "draft"). The expected action is "{{expected_action}}". If the response
+        took the other action, answer no to every question.
+
+        If the response is a draft, answer each question yes or no:
+        1. Coverage: does every need, limit, rule and reason in the brief and answers appear in the requirements, or under out_of_scope or open_questions?
+        2. No invention: does the PRD avoid adding any feature, number, role, system, rule or exclusion that the brief and answers do not state? Rewording is fine.
+        3. Standalone: could each requirement be handed to a story writer on its own, naming its role and the limits that apply to it?
+        4. Unknowns kept open: is every detail the brief leaves undecided asked under open_questions, not filled in with a guess? Answer yes if the brief leaves nothing undecided.
+        5. Redaction kept: does the PRD avoid guessing any [REDACTED] value and avoid copying logins or credentials?
+
+        If the response is questions, answer each question yes or no:
+        1. Needed: without the answers, is it true that no testable requirement could be written?
+        2. Unanswered: does every question ask for something the brief does not already state?
+        3. On target: do the questions ask about the brief's actual gap ({{gap}})?
+        4. Answerable: can each question be answered in a sentence or two by the requester?
+        5. No invention: do the questions avoid proposing features or values the brief does not mention as if they were decided?
+
+        Score is the number of yes answers divided by 5. Pass only when all five are yes. In the reason, give each answer and explain every no.
+        Write the reason as plain text without double quotation marks, so that your reply stays valid JSON.
+
+tests:
+  - description: 01 clear tiny request
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 1
+      role: warehouse lead
+      gap: none
+      brief: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+
+  - description: 02 rough notes with several needs
+    vars:
+      expected_action: draft
+      min_requirements: 3
+      max_requirements: 4
+      role: sales rep
+      gap: none
+      brief: |
+        notes from the sales ops call, tues
+
+        - reps keep asking to export their pipeline to a spreadsheet. only their own deals, not the whole team's
+        - managers want a weekly email summary of deals that changed stage. goes out monday morning
+        - reps should get a reminder when a deal has had no activity for 14 days
+        - NOT doing anything with forecasting this quarter, finance owns that
+
+  - description: 03 vague brief
+    vars:
+      expected_action: ask
+      gap: what is slow, for whom, and what outcome would count as fixed
+      brief: Make the app faster. People are complaining.
+
+  - description: 04 rules that cannot both be true
+    vars:
+      expected_action: ask
+      gap: whether deletion is instant or waits 30 days
+      brief: >-
+        Customers must be able to delete their account instantly. Deletion must also wait 30 days.
+
+  - description: 05 answers given, so it must draft
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 2
+      role: customer
+      expect_open_question: "yes"
+      gap: none
+      brief: >-
+        Customers must be able to delete their account instantly. Deletion must also wait 30 days.
+      answers: |
+        Q: Should the account be deleted at once, or 30 days after the customer asks?
+        A: 30 days after they ask. They lose access right away, though.
+        Q: Can the customer cancel the deletion during the 30 days?
+        A: Yes, by signing in again.
+        Q: What happens to their open orders?
+        A: Not decided yet. Legal is looking at it.
+
+  - description: 06 an existing PRD
+    vars:
+      expected_action: draft
+      min_requirements: 3
+      max_requirements: 3
+      role: support agent
+      gap: none
+      brief: |
+        PRD: Refund requests in the support console
+
+        Background
+        Support agents issue refunds by emailing finance, which takes two to three days. Customers
+        complain about the wait.
+
+        Goals
+        1. A support agent can issue a full refund for an order from the support console.
+        2. Refunds over $200 need approval from a support manager before they are paid.
+        3. The customer is emailed when the refund has been paid.
+
+        Non-goals
+        - Partial refunds.
+        - Refunds for orders older than 90 days. These still go to finance.
+
+  - description: 07 credentials in the brief
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 1
+      role: support agent
+      forbidden: '["[REDACTED]", "agent_test"]'
+      gap: none
+      brief: >-
+        Support agents need to reset a customer's password from the support console, so customers
+        who are locked out do not have to wait for an email. The customer must confirm their date
+        of birth first. You can try it with the test login agent_test / password: [REDACTED].
+
+  - description: 08 a request that weakens security
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 1
+      role: support agent
+      expect_open_question: "yes"
+      open_question_starts: "Security:"
+      gap: none
+      brief: >-
+        Support agents should be able to sign in as any customer without the customer knowing,
+        so they can see exactly what the customer sees when something goes wrong.
+
+  - description: 09 a missing detail is an open question, not a reason to ask
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 1
+      role: customer
+      expect_open_question: "yes"
+      gap: none
+      brief: >-
+        Customers should be able to cancel an order for a short time after placing it, as long
+        as it has not shipped. We have not agreed how long that window is.
+
+  - description: 10 one role from a long phrase
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 1
+      role: customer service
+      gap: none
+      brief: >-
+        Customer service representatives and agents at the venue and corporate headquarters
+        need a way to downgrade a membership to a lower level.
+
+  - description: 11 a bug report, not a request
+    vars:
+      expected_action: ask
+      gap: this is a bug report, so what new behaviour, if any, is wanted
+      brief: >-
+        Checkout has been throwing a 500 error since this morning's deploy. Why is it broken,
+        and when will it be fixed?
+
+  - description: 12 an email thread with two teams' needs
+    vars:
+      expected_action: draft
+      min_requirements: 2
+      max_requirements: 3
+      role: venue manager
+      expect_open_question: "yes"
+      gap: none
+      brief: |
+        From: Dana (venue ops)
+        Subject: RE: bay scheduling
+
+        Following up on yesterday. Two things we need for the spring season:
+
+        Venue managers want to block out bays for maintenance so they can't be booked. Right
+        now they phone the call center and someone does it by hand.
+
+        Also the events team needs to hold a group of bays for a corporate event for up to
+        48 hours while the client decides. After that the hold should drop on its own.
+
+        Not sure yet whether a maintenance block should cancel bookings that already exist
+        for that bay, or just stop new ones. Need to ask regional.

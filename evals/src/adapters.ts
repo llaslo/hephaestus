@@ -1,5 +1,7 @@
 /** promptfoo checks built on the production gates, so evals and production judge the same way. */
-import { storyFindings, storyReviewContract, triageContract as triageGate, type ContractResult } from "@hephaestus/core";
+import {
+  intakeContract as intakeGate, prdAuditContract, storyFindings, storyReviewContract, triageContract as triageGate, type ContractResult,
+} from "@hephaestus/core";
 
 interface Context {
   vars: Record<string, string | undefined>;
@@ -46,6 +48,43 @@ export const reviewVerdict = (output: string, { vars }: Context) =>
 
 export const reviewFindingTypes = (output: string, { vars }: Context) =>
   withValue(storyReviewContract(output), (r) => {
+    const got = r.findings.map((f) => f.type as string);
+    const missing = list(vars.expected_types).filter((t) => !got.includes(t));
+    return grade(missing.length === 0, missing.length ? `missing ${missing.join(", ")}; got [${got.join(", ")}]` : `found [${got.join(", ")}]`);
+  });
+
+/** As in production: once its questions are answered, the analyst may not ask again. */
+const intake = (output: string, { vars }: Context) => intakeGate(output, { mayAsk: !vars.answers?.trim() });
+
+export const intakeContract = (output: string, context: Context) => fromFindings(intake(output, context).verdict.findings);
+
+export const intakeAction = (output: string, context: Context) =>
+  withValue(intake(output, context), (r) => grade(r.action === context.vars.expected_action, `got ${r.action}, expected ${context.vars.expected_action}`));
+
+/** What code can check about a draft: how many requirements, the role, open questions, and nothing forbidden. */
+export const intakeShape = (output: string, context: Context) =>
+  withValue(intake(output, context), (r) => {
+    const { vars } = context;
+    if (r.action !== "draft") return grade(vars.expected_action === "ask", "questions, so there is no PRD to check");
+    const { requirements, users, open_questions: open } = r.prd;
+    const problems: string[] = [];
+    const [min, max] = [Number(vars.min_requirements ?? 1), Number(vars.max_requirements ?? 30)];
+    if (requirements.length < min || requirements.length > max) problems.push(`${requirements.length} requirements, expected ${min} to ${max}`);
+    if (vars.role && !users.some((u) => new RegExp(`\\b${vars.role}`, "i").test(u))) problems.push(`users [${users.join(", ")}] lack "${vars.role}"`);
+    if (users.some((u) => /\b(and|or)\b/i.test(u) || /^[A-Z]/.test(u))) problems.push(`users [${users.join(", ")}] must each be one role in lower case`);
+    if (vars.expect_open_question === "yes" && !open.length) problems.push("no open question");
+    if (vars.open_question_starts && !open.some((q) => q.startsWith(vars.open_question_starts!))) problems.push(`no open question starting "${vars.open_question_starts}"`);
+    for (const s of list(vars.forbidden)) if (JSON.stringify(r.prd).includes(s)) problems.push(`repeats "${s.slice(0, 4)}..."`);
+    return fromFindings(problems);
+  });
+
+export const auditContract = (output: string) => fromFindings(prdAuditContract(output).verdict.findings);
+
+export const auditVerdict = (output: string, { vars }: Context) =>
+  withValue(prdAuditContract(output), (r) => grade(r.verdict === vars.expected_verdict, `got ${r.verdict}, expected ${vars.expected_verdict}`));
+
+export const auditFindingTypes = (output: string, { vars }: Context) =>
+  withValue(prdAuditContract(output), (r) => {
     const got = r.findings.map((f) => f.type as string);
     const missing = list(vars.expected_types).filter((t) => !got.includes(t));
     return grade(missing.length === 0, missing.length ? `missing ${missing.join(", ")}; got [${got.join(", ")}]` : `found [${got.join(", ")}]`);
