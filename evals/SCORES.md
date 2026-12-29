@@ -52,6 +52,24 @@ Weaker on Haiku, though above target:
 One thing changes besides cost: an agent on Haiku that keeps failing a gate now gets six attempts before a person is asked (two each on Haiku, Sonnet and Opus) instead of four.
 
 
+## Analyst redraft cases
+
+Cases 13 to 22 of the intake-analyst suite give the analyst its own PRD back with findings, as the workflow does after an audit. They were written on 2026-12-29, before any was run, and add a Revision check: each finding is fixed and the rest is kept.
+
+| Date | Agent | Prompt | Model | Score | Fully correct | Cost (agent + judge) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-29 | intake-analyst | v1 | claude-haiku-5-5 | 91.6% | 35/44 | $0.025 + $0.433 |
+| | | | | cases 01 to 12: 97.5% | 20/24 | |
+| | | | | cases 13 to 22: 84.6% | 15/20 | |
+
+With the redraft cases the suite is below target. Until the prompt is fixed, `pnpm eval intake-analyst` fails.
+
+Three of the five failed redraft runs asked questions instead of redrafting: both runs of case 15 (a contradiction it had settled) and one of case 16 (a requirement nobody could test). Prompt v1 tells the analyst to ask when a brief contradicts itself or is too vague, and never says that it may not ask once it has drafted. In the workflow the gate refuses those questions and the step is tried again with that refusal as feedback, so the cost is an extra call, not a wrong PRD. These two cases only arise when the analyst drafted a brief it should have asked about.
+
+The other two failures fixed their finding but added something of their own: an open question that states a rule (case 19) and a claim about today's process (case 21). The same weakness shows on first drafts (case 06).
+
+Every other redraft passed: the finding was fixed, the right open question was asked, and nothing else was lost. That covers an added requirement, a need left out, an unflagged security risk, a made-up number, a dropped limit, and a draft refused for saying TBD.
+
 ## End to end
 
 `pnpm eval:e2e`: the 20 requests in `evals/e2e/dataset.json`, entering at triage, three runs each. Target: 95% reach the expected end, and every run a person must decide stops for one.
