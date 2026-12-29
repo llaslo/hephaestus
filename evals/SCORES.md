@@ -19,3 +19,9 @@ Cases 09 (triage) and 10 (story writer) come from a real request, and both fail 
 Triage v3 and story-writer v6 fix cases 09 and 10. Triage now gives one singular role. The writer does the same, and when the request gives no reason it may infer one plain benefit instead of restating the task. A first wording of v6 only forbade restating the task; it scored 89.7% (17/20, two of the failures being connection errors) and still restated it in 4 of 4 reruns of case 10, so it was replaced before this run.
 
 Known tension: the general Fidelity check counts anything not in the request as invented. In the one failing v6 run (case 10) the judge listed the inferred benefit among the inventions, next to a real one (limiting downgrades to "active" memberships). If this recurs, teach that check that one inferred benefit is allowed.
+| 2026-12-29 | intake-analyst | v1 | claude-sonnet-5-5 | 97.9% | 23/24 | new | $0.181 + $0.234 |
+| 2026-12-29 | requirements-auditor | v1 | claude-sonnet-5-5 | 100.0% | 24/24 | new | $0.116 + $0.113 |
+
+The Intake Analyst and Requirements Auditor are new, with no certified baseline. Their cases and expected results were written before the prompts. A first run scored 99.4% and 95.8%. It led to two prompt changes before v1 was first used: the analyst asked about a bug's cause instead of the behaviour wanted, and it listed as a user a role the brief only mentioned in passing. It also showed the judge returning invalid JSON when its reason quoted text, so both new rubrics now ask for a reason without double quotation marks.
+
+Known weakness: given the vague brief (case 03), the analyst drafted a PRD instead of asking in 1 of 8 runs. In the workflow the auditor reports a requirement nobody could test, and a person approves every PRD.

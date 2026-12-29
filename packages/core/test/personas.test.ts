@@ -28,6 +28,9 @@ describe("persona files", () => {
       ["triage", 3, "triage", ["request"], "89027d49e0e5a20714e0591ff8e3ede643ced72d1471e7e62375d561a9a7a7be"],
       ["story-writer", 6, "story", ["request", "findings"], "c7603c2d3ce3a9c33bb39334b9cc8c7c071f713c3b3b3630893ea9dc1524dbfe"],
       ["story-reviewer", 2, "story_review", ["request", "story"], "47d5871b717133185810dc99f124977a3d9076a3b0b5a1b84c93d174e26ab43d"],
+      // New in Hephaestus, with no certification baseline.
+      ["intake-analyst", 1, "intake", ["brief", "answers", "findings"], "42d001d86c37cf379f7d5b6994be8a333179717c14a34013f2d70b3975dd25a6"],
+      ["requirements-auditor", 1, "prd_audit", ["brief", "prd"], "ce57b70b8ce9abd50ddd36309736c9af3595b6045f3b59da4b4675b1ce0d0495"],
     ] as const;
     for (const [name, version, output, variables, hash] of expected) {
       const p = personas.get(name)!;

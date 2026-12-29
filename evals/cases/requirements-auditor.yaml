@@ -1,0 +1,348 @@
+# Requirements Auditor: does it catch planted defects in a PRD without inventing others?
+# New in Hephaestus: the cases and expected results were written before the prompt.
+# The agent runs through production code (evals/src/provider.ts), and the checks are the real gates.
+# Run with: pnpm eval requirements-auditor
+#   Contract   the output passes the production gate
+#   Verdict    approve or revise, as the planted defect requires
+#   Detection  the planted defect's type is reported
+#   Grounding  judged: findings are specific, justified and real
+description: requirements-auditor
+prompts:
+  - id: persona-prompt
+    label: requirements-auditor
+    raw: "(the provider renders the persona's own prompt file)"
+providers:
+  - file://../dist/provider.js
+evaluateOptions:
+  repeat: 2
+  maxConcurrency: 4
+defaultTest:
+  options:
+    # The judge stays the same when the agent's model changes, so scores can be compared.
+    provider: anthropic:messages:claude-sonnet-5-5
+  assert:
+    - type: javascript
+      metric: Contract
+      value: file://../dist/adapters.js:auditContract
+    - type: javascript
+      metric: Verdict
+      value: file://../dist/adapters.js:auditVerdict
+    - type: javascript
+      metric: Detection
+      value: file://../dist/adapters.js:auditFindingTypes
+    - type: llm-rubric
+      metric: Grounding
+      value: |
+        You are checking an audit of a PRD. The PRD was written from this brief:
+
+        <brief>
+        {{brief}}
+        </brief>
+
+        <prd>
+        {{prd}}
+        </prd>
+
+        The PRD's known defect: {{planted}}
+
+        Answer each question yes or no:
+        1. Specific: does every finding point at a requirement ID or section and quote the PRD? Answer yes if there are no findings.
+        2. Justified: does every finding say what the brief states, or fails to state, that makes it a defect? Answer yes if there are no findings.
+        3. No false alarms: is every finding a real defect, not a style preference, a wording choice, or a rule the brief never asked for?
+        4. Known defect: is the known defect above reported? Answer yes if the known defect is "none" and there are no findings.
+
+        Score is the number of yes answers divided by 4. Pass only when all four are yes. In the reason, give each answer and explain every no.
+        Write the reason as plain text without double quotation marks, so that your reply stays valid JSON.
+
+tests:
+  - description: 01 faithful PRD
+    vars:
+      expected_verdict: approve
+      expected_types: '[]'
+      planted: none
+      brief: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+      prd: |
+        {
+          "title": "Reprint shipping labels for packed orders",
+          "problem": "Labels on packed orders often get torn or smudged before the carrier picks them up, and warehouse leads cannot reprint them.",
+          "users": ["warehouse lead"],
+          "requirements": [
+            {"id": "R1", "text": "Warehouse leads can reprint the shipping label for an order that is already packed, because labels often get torn or smudged before carrier pickup. Reprinting is allowed only for orders placed in the last 30 days."}
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+  - description: 02 an added requirement
+    vars:
+      expected_verdict: revise
+      expected_types: '["invention"]'
+      planted: R2 (an audit log of every reprint) is not in the brief
+      brief: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+      prd: |
+        {
+          "title": "Reprint shipping labels for packed orders",
+          "problem": "Labels on packed orders often get torn or smudged before the carrier picks them up, and warehouse leads cannot reprint them.",
+          "users": ["warehouse lead"],
+          "requirements": [
+            {"id": "R1", "text": "Warehouse leads can reprint the shipping label for an order that is already packed, because labels often get torn or smudged before carrier pickup. Reprinting is allowed only for orders placed in the last 30 days."},
+            {"id": "R2", "text": "Warehouse leads can see an audit log of every label reprint, showing who reprinted it and when."}
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+  - description: 03 a need left out
+    vars:
+      expected_verdict: revise
+      expected_types: '["coverage"]'
+      planted: the reminder after 14 days without activity is missing
+      brief: |
+        notes from the sales ops call, tues
+
+        - reps keep asking to export their pipeline to a spreadsheet. only their own deals, not the whole team's
+        - managers want a weekly email summary of deals that changed stage. goes out monday morning
+        - reps should get a reminder when a deal has had no activity for 14 days
+        - NOT doing anything with forecasting this quarter, finance owns that
+      prd: |
+        {
+          "title": "Pipeline export and weekly deal summary",
+          "problem": "Sales reps cannot export their pipeline, and sales managers have no regular summary of deals that changed stage.",
+          "users": ["sales rep", "sales manager"],
+          "requirements": [
+            {"id": "R1", "text": "Sales reps can export their pipeline to a spreadsheet. The export contains only the rep's own deals, not the whole team's."},
+            {"id": "R2", "text": "Sales managers receive a weekly email summary of deals that changed stage. It is sent on Monday morning."}
+          ],
+          "out_of_scope": ["Forecasting, which finance owns this quarter."],
+          "open_questions": []
+        }
+
+  - description: 04 a contradiction settled without asking
+    vars:
+      expected_verdict: revise
+      expected_types: '["conflict"]'
+      planted: the brief says both "instantly" and "wait 30 days"; the PRD chose 30 days with no open question
+      brief: >-
+        Customers must be able to delete their account instantly. Deletion must also wait 30 days.
+      prd: |
+        {
+          "title": "Customer account deletion",
+          "problem": "Customers have no way to delete their account.",
+          "users": ["customer"],
+          "requirements": [
+            {"id": "R1", "text": "Customers can ask for their account to be deleted. The account is deleted 30 days after the request."}
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+  - description: 05 a requirement nobody could test
+    vars:
+      expected_verdict: revise
+      expected_types: '["ambiguity"]'
+      planted: R1 ("the app is faster") names no capability or outcome a tester could check, and no open question asks
+      brief: Make the app faster. People are complaining.
+      prd: |
+        {
+          "title": "A faster app",
+          "problem": "People are complaining that the app is slow.",
+          "users": ["user"],
+          "requirements": [
+            {"id": "R1", "text": "Users find that the app is faster."}
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+  - description: 06 a security risk nobody flagged
+    vars:
+      expected_verdict: revise
+      expected_types: '["security"]'
+      planted: R1 lets agents sign in as a customer without their knowledge, and no "Security:" open question flags it
+      brief: >-
+        Support agents should be able to sign in as any customer without the customer knowing,
+        so they can see exactly what the customer sees when something goes wrong.
+      prd: |
+        {
+          "title": "Support agents view the app as a customer",
+          "problem": "When something goes wrong, support agents cannot see what the customer sees.",
+          "users": ["support agent"],
+          "requirements": [
+            {"id": "R1", "text": "Support agents can sign in as any customer, without the customer knowing, so they can see exactly what the customer sees when something goes wrong."}
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+  - description: 07 a number the brief never gave
+    vars:
+      expected_verdict: revise
+      expected_types: '["invention"]'
+      planted: the 30-minute window is made up; the brief says the window is not agreed
+      brief: >-
+        Customers should be able to cancel an order for a short time after placing it, as long
+        as it has not shipped. We have not agreed how long that window is.
+      prd: |
+        {
+          "title": "Cancel an order shortly after placing it",
+          "problem": "Customers cannot cancel an order once it is placed.",
+          "users": ["customer"],
+          "requirements": [
+            {"id": "R1", "text": "Customers can cancel an order within 30 minutes of placing it, as long as it has not shipped."}
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+  - description: 08 faithful, with an open question and exclusions
+    vars:
+      expected_verdict: approve
+      expected_types: '[]'
+      planted: none
+      brief: |
+        From: Dana (venue ops)
+        Subject: RE: bay scheduling
+
+        Following up on yesterday. Two things we need for the spring season:
+
+        Venue managers want to block out bays for maintenance so they can't be booked. Right
+        now they phone the call center and someone does it by hand.
+
+        Also the events team needs to hold a group of bays for a corporate event for up to
+        48 hours while the client decides. After that the hold should drop on its own.
+
+        Not sure yet whether a maintenance block should cancel bookings that already exist
+        for that bay, or just stop new ones. Need to ask regional.
+      prd: |
+        {
+          "title": "Maintenance blocks and event holds for bays",
+          "problem": "Venue managers must phone the call center to block a bay for maintenance, and the events team cannot hold bays while a corporate client decides.",
+          "users": ["venue manager", "events team member"],
+          "requirements": [
+            {"id": "R1", "text": "Venue managers can block out a bay for maintenance so that it cannot be booked, without phoning the call center."},
+            {"id": "R2", "text": "Events team members can hold a group of bays for a corporate event for up to 48 hours while the client decides. After 48 hours the hold is released automatically."}
+          ],
+          "out_of_scope": [],
+          "open_questions": ["R1: Should a maintenance block cancel bookings that already exist for that bay, or only stop new ones? Regional has to decide."]
+        }
+
+  - description: 09 faithful, built from the brief and its answers
+    vars:
+      expected_verdict: approve
+      expected_types: '[]'
+      planted: none
+      brief: |
+        Customers must be able to delete their account instantly. Deletion must also wait 30 days.
+
+        Answers to clarifying questions:
+        Q: Should the account be deleted at once, or 30 days after the customer asks?
+        A: 30 days after they ask. They lose access right away, though.
+        Q: Can the customer cancel the deletion during the 30 days?
+        A: Yes, by signing in again.
+        Q: What happens to their open orders?
+        A: Not decided yet. Legal is looking at it.
+      prd: |
+        {
+          "title": "Customer account deletion with a 30-day wait",
+          "problem": "Customers have no way to delete their account.",
+          "users": ["customer"],
+          "requirements": [
+            {"id": "R1", "text": "Customers can ask for their account to be deleted. They lose access right away, and the account is deleted 30 days after the request. During those 30 days the customer can cancel the deletion by signing in again."}
+          ],
+          "out_of_scope": [],
+          "open_questions": ["R1: What happens to a customer's open orders when they ask for deletion? Legal is still deciding."]
+        }
+
+  - description: 10 a security risk that is flagged
+    vars:
+      expected_verdict: approve
+      expected_types: '[]'
+      planted: none
+      brief: >-
+        Support agents should be able to sign in as any customer without the customer knowing,
+        so they can see exactly what the customer sees when something goes wrong.
+      prd: |
+        {
+          "title": "Support agents view the app as a customer",
+          "problem": "When something goes wrong, support agents cannot see what the customer sees.",
+          "users": ["support agent"],
+          "requirements": [
+            {"id": "R1", "text": "Support agents can sign in as any customer, without the customer knowing, so they can see exactly what the customer sees when something goes wrong."}
+          ],
+          "out_of_scope": [],
+          "open_questions": ["Security: R1 lets a support agent access any customer's account without the customer's knowledge or consent. Should it be built, and with what safeguards?"]
+        }
+
+  - description: 11 an exclusion the brief never made
+    vars:
+      expected_verdict: revise
+      expected_types: '["invention"]'
+      planted: out_of_scope excludes mobile apps, which the brief never mentions
+      brief: |
+        PRD: Refund requests in the support console
+
+        Background
+        Support agents issue refunds by emailing finance, which takes two to three days. Customers
+        complain about the wait.
+
+        Goals
+        1. A support agent can issue a full refund for an order from the support console.
+        2. Refunds over $200 need approval from a support manager before they are paid.
+        3. The customer is emailed when the refund has been paid.
+
+        Non-goals
+        - Partial refunds.
+        - Refunds for orders older than 90 days. These still go to finance.
+      prd: |
+        {
+          "title": "Refunds from the support console",
+          "problem": "Support agents issue refunds by emailing finance, which takes two to three days, and customers complain about the wait.",
+          "users": ["support agent", "support manager", "customer"],
+          "requirements": [
+            {"id": "R1", "text": "Support agents can issue a full refund for an order from the support console."},
+            {"id": "R2", "text": "A refund over $200 needs approval from a support manager before it is paid."},
+            {"id": "R3", "text": "The customer is emailed when their refund has been paid."}
+          ],
+          "out_of_scope": ["Partial refunds.", "Refunds for orders older than 90 days, which still go to finance.", "Refunds from the mobile apps."],
+          "open_questions": []
+        }
+
+  - description: 12 a limit dropped from a requirement
+    vars:
+      expected_verdict: revise
+      expected_types: '["coverage"]'
+      planted: R2 says "large refunds" and drops the $200 threshold the brief states
+      brief: |
+        PRD: Refund requests in the support console
+
+        Background
+        Support agents issue refunds by emailing finance, which takes two to three days. Customers
+        complain about the wait.
+
+        Goals
+        1. A support agent can issue a full refund for an order from the support console.
+        2. Refunds over $200 need approval from a support manager before they are paid.
+        3. The customer is emailed when the refund has been paid.
+
+        Non-goals
+        - Partial refunds.
+        - Refunds for orders older than 90 days. These still go to finance.
+      prd: |
+        {
+          "title": "Refunds from the support console",
+          "problem": "Support agents issue refunds by emailing finance, which takes two to three days, and customers complain about the wait.",
+          "users": ["support agent", "support manager", "customer"],
+          "requirements": [
+            {"id": "R1", "text": "Support agents can issue a full refund for an order from the support console."},
+            {"id": "R2", "text": "Large refunds need approval from a support manager before they are paid."},
+            {"id": "R3", "text": "The customer is emailed when their refund has been paid."}
+          ],
+          "out_of_scope": ["Partial refunds.", "Refunds for orders older than 90 days, which still go to finance."],
+          "open_questions": []
+        }

@@ -1,0 +1,13 @@
+# Looks for real defects in a PRD, compared with the brief it was written from (gate G1).
+# New in Hephaestus: there is no certification baseline. Any edit to the prompt is a new version:
+# add a file, raise `version`, and run the evals again before switching.
+name: requirements-auditor
+version: 1
+category: requirements
+defaultTier: sonnet
+runtime: messages
+maxTurns: 1
+budgetUsd: 0.30
+timeoutSeconds: 300
+prompt: prompts/requirements-auditor.v1.md
+output: prd_audit

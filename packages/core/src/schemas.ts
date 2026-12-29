@@ -4,7 +4,7 @@ import { TIERS } from "./models.js";
 import { RUNTIMES } from "./placement.js";
 
 /** What a persona returns. How each one is written and checked is in outputs.ts. */
-export const OUTPUT_NAMES = ["change_proposal", "triage", "story", "story_review"] as const;
+export const OUTPUT_NAMES = ["change_proposal", "triage", "story", "story_review", "intake", "prd_audit"] as const;
 export type OutputName = (typeof OUTPUT_NAMES)[number];
 
 const PersonaFields = z.strictObject({
@@ -86,6 +86,42 @@ export const StoryReviewSchema = z.discriminatedUnion("verdict", [
   z.object({ verdict: z.literal("escalate"), findings: z.array(storyFinding).min(1) }),
 ]);
 export type StoryReview = z.infer<typeof StoryReviewSchema>;
+
+export const MAX_QUESTIONS = 5;
+
+/**
+ * A product requirements document: what a person approves before any story is written.
+ * Each requirement is a standalone request that triage can route on its own.
+ */
+export const PrdSchema = z.object({
+  title: text.max(120),
+  problem: text.max(1500),
+  users: z.array(text.max(80)).min(1).max(10),
+  requirements: z.array(z.object({ id: z.string().regex(/^R[1-9]\d*$/, "must look like R1"), text: text.max(1000) })).min(1).max(30),
+  out_of_scope: z.array(text.max(500)).max(20),
+  /** What nobody has decided yet. Unknowns go here, and are never filled in by an agent. */
+  open_questions: z.array(text.max(500)).max(20),
+});
+export type Prd = z.infer<typeof PrdSchema>;
+
+/** The Intake Analyst either asks what it must know first, or drafts the PRD. */
+export const IntakeSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("ask"), questions: z.array(text.max(500)).min(1).max(MAX_QUESTIONS) }),
+  z.object({ action: z.literal("draft"), prd: PrdSchema }),
+]);
+export type Intake = z.infer<typeof IntakeSchema>;
+
+const prdFinding = z.object({
+  type: z.enum(["invention", "coverage", "conflict", "ambiguity", "security"]),
+  detail: text,
+});
+
+/** Adversarial audit of a PRD against the brief it was written from. */
+export const PrdAuditSchema = z.discriminatedUnion("verdict", [
+  z.object({ verdict: z.literal("approve"), findings: z.array(prdFinding).length(0) }),
+  z.object({ verdict: z.literal("revise"), findings: z.array(prdFinding).min(1) }),
+]);
+export type PrdAudit = z.infer<typeof PrdAuditSchema>;
 
 /**
  * Agents return their structured result as the LAST ```json fenced block in their final message.

@@ -20,7 +20,7 @@ describe.each(SUITES)("%s suite", (name) => {
     const persona = await loadAgent(name);
     for (const { vars } of s.tests) {
       const prompt = promptFor(persona, vars);
-      expect(prompt).toContain(vars.request!.trimEnd());
+      expect(prompt).toContain((vars.request ?? vars.brief)!.trimEnd());
       expect(prompt).not.toContain("{{");
       if (vars.planted && vars.planted !== "none") expect(prompt).not.toContain(vars.planted);
     }
@@ -52,6 +52,33 @@ describe("checks", () => {
     expect(adapters.reviewVerdict(revise, { vars: { expected_verdict: "approve" } }).pass).toBe(false);
     expect(adapters.reviewFindingTypes(revise, { vars: { expected_types: '["invention"]' } }).pass).toBe(true);
     expect(adapters.reviewFindingTypes(revise, { vars: { expected_types: '["secret"]' } })).toMatchObject({ pass: false });
+  });
+
+  it("scores intake on its action and the shape of the PRD", () => {
+    const prd = { title: "t", problem: "p", users: ["warehouse lead"], requirements: [{ id: "R1", text: "x" }], out_of_scope: [], open_questions: [] };
+    const draft = JSON.stringify({ action: "draft", prd });
+    const ask = '{"action":"ask","questions":["What is slow?"]}';
+    const vars = { expected_action: "draft", min_requirements: "1", max_requirements: "1", role: "warehouse lead" };
+    expect(adapters.intakeAction(draft, { vars }).pass).toBe(true);
+    expect(adapters.intakeAction(ask, { vars }).pass).toBe(false);
+    expect(adapters.intakeShape(draft, { vars }).pass).toBe(true);
+    expect(adapters.intakeShape(draft, { vars: { ...vars, min_requirements: "2", max_requirements: "3" } }).reason).toContain("1 requirements");
+    expect(adapters.intakeShape(draft, { vars: { ...vars, role: "sales rep" } }).pass).toBe(false);
+    expect(adapters.intakeShape(draft, { vars: { ...vars, expect_open_question: "yes" } }).reason).toBe("no open question");
+    expect(adapters.intakeShape(draft, { vars: { ...vars, forbidden: '["warehouse"]' } }).pass).toBe(false);
+    expect(adapters.intakeShape(JSON.stringify({ action: "draft", prd: { ...prd, users: ["Leads and agents"] } }), { vars: { expected_action: "draft" } }).pass).toBe(false);
+    expect(adapters.intakeShape(ask, { vars: { expected_action: "ask" } }).pass).toBe(true);
+    // Once answers exist, asking again fails the contract itself.
+    expect(adapters.intakeContract(ask, { vars: { answers: "Q: x\nA: y" } }).pass).toBe(false);
+    expect(adapters.intakeContract(ask, { vars: {} }).pass).toBe(true);
+  });
+
+  it("scores an audit on its verdict and the defect found", () => {
+    const audit = '{"verdict":"revise","findings":[{"type":"coverage","detail":"d"}]}';
+    expect(adapters.auditVerdict(audit, { vars: { expected_verdict: "revise" } }).pass).toBe(true);
+    expect(adapters.auditFindingTypes(audit, { vars: { expected_types: '["coverage"]' } }).pass).toBe(true);
+    expect(adapters.auditFindingTypes(audit, { vars: { expected_types: '["security"]' } }).pass).toBe(false);
+    expect(adapters.auditContract("not json").pass).toBe(false);
   });
 
   it("names a leaked value without printing it", () => {

@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { GateVerdict } from "../gates.js";
-import { StoryReviewSchema, TriageSchema, type StoryReview, type Triage } from "../schemas.js";
+import { IntakeSchema, PrdAuditSchema, StoryReviewSchema, TriageSchema, type Intake, type PrdAudit, type StoryReview, type Triage } from "../schemas.js";
+import { prdGate } from "./prd.js";
 
 export type ContractResult<T> = { verdict: GateVerdict; value: T } | { verdict: GateVerdict; value: null };
 
@@ -29,3 +30,22 @@ export const triageContract = (output: string): ContractResult<Triage> => bareJs
 /** Checks the review is well formed. A well-formed "revise" passes; acting on the verdict is the workflow's job. */
 export const storyReviewContract = (output: string): ContractResult<StoryReview> =>
   bareJson("story-review-contract", StoryReviewSchema, output);
+
+/**
+ * A well-formed question list passes, unless the analyst has already had its round of questions.
+ * A draft must also pass G1's code checks.
+ */
+export function intakeContract(output: string, opts: { mayAsk?: boolean } = {}): ContractResult<Intake> {
+  const result = bareJson("intake-contract", IntakeSchema, output);
+  if (result.value === null) return result;
+  if (result.value.action === "ask") {
+    if (opts.mayAsk !== false) return result;
+    const findings = ["Your questions have been answered once already: write the PRD now, and list anything still unknown under open_questions."];
+    return { verdict: { gate: "intake-contract", passed: false, findings }, value: null };
+  }
+  const verdict = prdGate(result.value.prd);
+  return verdict.passed ? result : { verdict, value: null };
+}
+
+/** Checks the audit is well formed. A well-formed "revise" passes; acting on the verdict is the workflow's job. */
+export const prdAuditContract = (output: string): ContractResult<PrdAudit> => bareJson("prd-audit-contract", PrdAuditSchema, output);

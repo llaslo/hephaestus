@@ -12,6 +12,7 @@ export * from "./gates.js";
 export * from "./gates/contracts.js";
 export * from "./gates/secrets.js";
 export * from "./gates/story.js";
+export * from "./gates/prd.js";
 export * from "./ledger.js";
 export * from "./runs.js";
 export * from "./requests.js";

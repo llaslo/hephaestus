@@ -1,12 +1,14 @@
-import { storyReviewContract, triageContract, type ContractResult } from "./gates/contracts.js";
+import { intakeContract, prdAuditContract, storyReviewContract, triageContract, type ContractResult } from "./gates/contracts.js";
 import { storyGate } from "./gates/story.js";
-import { ChangeProposalSchema, extractJsonBlock, type ChangeProposal, type OutputName, type StoryReview, type Triage } from "./schemas.js";
+import { ChangeProposalSchema, extractJsonBlock, type ChangeProposal, type Intake, type OutputName, type PrdAudit, type StoryReview, type Triage } from "./schemas.js";
 
 export interface OutputTypes {
   change_proposal: ChangeProposal;
   triage: Triage;
   story: string;
   story_review: StoryReview;
+  intake: Intake;
+  prd_audit: PrdAudit;
 }
 
 /**
@@ -18,6 +20,8 @@ export type OutputKind = "json_block" | "bare_json" | "markdown";
 export interface OutputOptions {
   /** For stories: the role triage found, which the story must use. */
   role?: string;
+  /** For intake: false once the analyst's questions have been answered. */
+  mayAsk?: boolean;
 }
 
 interface OutputSpec<T> {
@@ -36,6 +40,8 @@ export const OUTPUTS: { [K in OutputName]: OutputSpec<OutputTypes[K]> } = {
     },
   },
   story_review: { kind: "bare_json", check: storyReviewContract },
+  intake: { kind: "bare_json", check: (text, { mayAsk }) => intakeContract(text, { mayAsk }) },
+  prd_audit: { kind: "bare_json", check: prdAuditContract },
 };
 
 /** The model stopped before finishing, so its text must not be used even if it looks complete. */
