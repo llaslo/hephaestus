@@ -8,6 +8,10 @@
       "types": "./dist/operation.d.ts",
       "default": "./dist/operation.js"
     },
+    "./flows/refine": {
+      "types": "./dist/flows/refine.d.ts",
+      "default": "./dist/flows/refine.js"
+    },
     "./runtimes/messages": {
       "types": "./dist/runtimes/messages.d.ts",
       "default": "./dist/runtimes/messages.js"

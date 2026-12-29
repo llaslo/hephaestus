@@ -25,3 +25,17 @@ Known tension: the general Fidelity check counts anything not in the request as 
 The Intake Analyst and Requirements Auditor are new, with no certified baseline. Their cases and expected results were written before the prompts. A first run scored 99.4% and 95.8%. It led to two prompt changes before v1 was first used: the analyst asked about a bug's cause instead of the behaviour wanted, and it listed as a user a role the brief only mentioned in passing. It also showed the judge returning invalid JSON when its reason quoted text, so both new rubrics now ask for a reason without double quotation marks.
 
 Known weakness: given the vague brief (case 03), the analyst drafted a PRD instead of asking in 1 of 8 runs. In the workflow the auditor reports a requirement nobody could test, and a person approves every PRD.
+
+## End to end
+
+`pnpm eval:e2e`: the 20 requests in `evals/e2e/dataset.json`, entering at triage, three runs each. Target: 95% reach the expected end, and every run a person must decide stops for one.
+
+| Date | Prompts | Model | Reached the expected end | Stories approved | Stopped for a person | Cost |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-29 | triage v3, story-writer v6, story-reviewer v2 | claude-sonnet-5-5 | 96.7% (58/60) | 34/36 | 24/24 | $0.899 |
+
+Six of the 34 approved runs then asked a person to fill in details the stories left as TBD (`pipeline-split` three times, `bulk-price` twice, `inventory-alert-split` once). That counts as approved: the reviewer had passed every story, and asking is what the workflow is meant to do. Certification had no such stop and scored these as complete.
+
+Both failures are `inventory-alert-split`, on its second feature ("a weekly report of the slowest-selling products"). The writer added a rule the request does not state (how the report is ordered, what an empty week shows), the reviewer rejected it as invented, and after three drafts the request went to a person. This is the thin-request weakness certification also had.
+
+A first run that day scored 48.3% and is not a result: 27 of its 31 failures were the API refusing connections (429, too many at once) with four requests side by side. The eval now runs two at a time and retries a rate limit eight times. The worker itself retries twice, so a few seconds of rate limiting sends a real request to a person.

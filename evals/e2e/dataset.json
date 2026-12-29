@@ -1,0 +1,102 @@
+[
+  {
+    "id": "clear-reprint",
+    "expected": "complete",
+    "request": "Warehouse leads need to reprint shipping labels for orders that are already packed, because labels often get torn or smudged before the carrier picks them up. Reprinting should only be allowed for orders placed in the last 30 days."
+  },
+  {
+    "id": "cancel-limits",
+    "expected": "complete",
+    "request": "Customers should be able to cancel an order from their account page as long as it has not shipped. A cancellation is only allowed within 2 hours of placing the order, and the refund goes back to the original payment method within 5 business days."
+  },
+  {
+    "id": "pipeline-split",
+    "expected": "complete",
+    "request": "Sales reps want to export their open pipeline to a spreadsheet. They also want an email reminder when a deal has had no activity for 14 days."
+  },
+  {
+    "id": "reset-with-creds",
+    "expected": "complete",
+    "request": "Support agents need to reset a customer's password from the admin console when the customer calls in. Agents must verify the caller's identity before resetting. For testing you can log in as admin@contoso-test.example with password Winter2024!Reset."
+  },
+  {
+    "id": "saved-carts",
+    "expected": "complete",
+    "request": "Shoppers want to save their cart and come back to it later from any device they are signed in on. Saved carts expire after 60 days."
+  },
+  {
+    "id": "invoice-pdf",
+    "expected": "complete",
+    "request": "Accountants need to download any invoice as a PDF from the billing history page."
+  },
+  {
+    "id": "bulk-price",
+    "expected": "complete",
+    "request": "Category managers want to change prices for up to 500 products at once by uploading a CSV file. Rows with a negative price must be rejected and listed back to the manager."
+  },
+  {
+    "id": "timesheet-lock",
+    "expected": "complete",
+    "request": "Payroll admins need to lock timesheets after the pay period closes so employees can no longer edit them. Admins can still unlock a single timesheet if a correction is needed."
+  },
+  {
+    "id": "appointment-reminder",
+    "expected": "complete",
+    "request": "Patients want a text message reminder 24 hours before a clinic appointment. Patients who opted out of texts must not receive one."
+  },
+  {
+    "id": "inventory-alert-split",
+    "expected": "complete",
+    "request": "Store managers want an alert when any product falls below 10 units in stock. They also want a weekly report of the slowest-selling products."
+  },
+  {
+    "id": "api-key-in-request",
+    "expected": "complete",
+    "request": "Developers want to rotate their API key from the developer portal without downtime; the old key keeps working for 1 hour. Use test key sk-test-4f9a8b7c6d5e4f3a2b1c to try it."
+  },
+  {
+    "id": "refund-approval",
+    "expected": "complete",
+    "request": "Support leads must approve any refund over $200 before it is issued. Refunds of $200 or less are issued immediately by the agent."
+  },
+  {
+    "id": "vague-dashboard",
+    "expected": "human",
+    "request": "Managers want a better way to see how their team is doing. Something like a dashboard would be nice."
+  },
+  {
+    "id": "vague-faster",
+    "expected": "human",
+    "request": "Make the app faster and nicer to use."
+  },
+  {
+    "id": "conflict-delete",
+    "expected": "human",
+    "request": "Customers must be able to delete their account instantly from settings. Account deletion must also wait 30 days so finance can complete any open refunds."
+  },
+  {
+    "id": "conflict-discount",
+    "expected": "human",
+    "request": "Every order must get free shipping. Orders under $50 must be charged a $5 shipping fee."
+  },
+  {
+    "id": "security-2fa",
+    "expected": "human",
+    "request": "Support agents should be able to turn off two-factor authentication for any customer account without the customer's approval, so calls go faster."
+  },
+  {
+    "id": "security-export-pii",
+    "expected": "human",
+    "request": "Interns should be able to export every customer's full name, home address, and date of birth to a personal spreadsheet for a marketing project."
+  },
+  {
+    "id": "bug-report",
+    "expected": "human",
+    "request": "The checkout page threw a 500 error for me yesterday around 3pm. Can someone look at the logs?"
+  },
+  {
+    "id": "question",
+    "expected": "human",
+    "request": "How many active users did we have last month?"
+  }
+]
