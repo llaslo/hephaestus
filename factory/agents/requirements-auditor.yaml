@@ -4,7 +4,7 @@
 name: requirements-auditor
 version: 1
 category: requirements
-defaultTier: sonnet
+defaultTier: sonnet   # 94.3% then 97.9% on Haiku, and flagged a clean PRD in 3 of 4 runs, 2026-12-29 (evals/SCORES.md)
 runtime: messages
 maxTurns: 1
 budgetUsd: 0.30

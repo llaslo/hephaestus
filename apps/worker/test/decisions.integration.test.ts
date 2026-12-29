@@ -1,10 +1,10 @@
 /** Sign-in sessions and human decisions, then the workflow resuming from them, against a real PostgreSQL. */
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  allowList, applyDecision, createDb, decide, decisionView, eq, loadPersonas, schema, sessionUser, signIn, signOut, sql, submitRequest,
+  allowList, applyDecision, createDb, decide, decisionView, eq, schema, sessionUser, signIn, signOut, sql, submitRequest,
   type AgentTask, type Config, type DecisionPayload,
 } from "@hephaestus/core";
+import { loadTestPersonas } from "./personas.js";
 import { runRefine, type RefineDeps } from "../src/flows/refine.js";
 
 const url = process.env.DATABASE_URL;
@@ -24,7 +24,7 @@ const READY = JSON.stringify({ decision: "ready", role: "customer", features: ["
 
 describe.skipIf(!url)("sign-in and decisions (integration)", async () => {
   const db = createDb(url!);
-  const all = await loadPersonas(join(import.meta.dirname, "../../../factory/agents"));
+  const all = await loadTestPersonas();
   const personas = { triage: all.get("triage"), writer: all.get("story-writer"), reviewer: all.get("story-reviewer") } as RefineDeps["personas"];
   let githubId = Math.floor(Math.random() * 1e9);
   const ALICE = githubId++;

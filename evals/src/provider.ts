@@ -19,7 +19,8 @@ function modelFor(persona: Parameters<typeof promptFor>[0]): string {
 }
 
 export default class PersonaProvider {
-  private readonly runtime = new MessagesRuntime(new Anthropic(), async (model) => priceOf(model));
+  // Many retries, as in the end-to-end eval: a rate limit says nothing about the agent.
+  private readonly runtime = new MessagesRuntime(new Anthropic({ maxRetries: 8 }), async (model) => priceOf(model));
 
   id(): string {
     return "hephaestus-persona";

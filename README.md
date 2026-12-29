@@ -148,10 +148,11 @@ DATABASE_URL=... pnpm test      # also runs the hello-flow integration tests aga
 `pnpm test` is free. Evals call the real API, so they run only when asked, never in CI:
 
 ```bash
-pnpm eval                        # all three story agents, about $0.50 on Sonnet
+pnpm eval                        # all five agents, about $0.80, nearly all of it for the judge
 pnpm eval triage                 # one suite
 pnpm eval triage --tier haiku    # would a cheaper model do?
 pnpm eval triage --filter "^09"  # only matching cases
+pnpm eval --concurrency 4        # requests side by side (default 2)
 ```
 
 Each case runs twice through the production prompt builder, runtime and gates, then a Sonnet judge scores what code cannot check. An agent needs 95% to use a model. Run the suite before changing a prompt, a model or a gate. Cases are in `evals/cases`; record scores in `evals/SCORES.md`. Full results go to `evals/results`, which git ignores. Evals are not recorded in the ledger and do not count toward its budgets.
@@ -159,7 +160,7 @@ Each case runs twice through the production prompt builder, runtime and gates, t
 The end-to-end eval sends whole requests through the production workflow, starting at triage, with real agents:
 
 ```bash
-pnpm eval:e2e                              # 20 requests, three runs each, about $1 on Sonnet
+pnpm eval:e2e                              # 20 requests, three runs each, about $0.45
 pnpm eval:e2e --repeat 1 --filter vague    # fewer runs
 pnpm eval:e2e --tier haiku                 # every agent on another tier
 ```

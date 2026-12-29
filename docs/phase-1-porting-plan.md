@@ -157,7 +157,7 @@ Test writer and test review prompts, `checkTests`, `checkTestReview`, and their 
 | 6 | Sign-in, Decision Inbox, resume; stories with TBD ask a person (done) | Altered, reused, unfinished or unauthorized decisions are refused; a restart does not lose a paused run |
 | 7 | Intake Analyst, Requirements Auditor, G1, PRD pages and their evals (done) | A brief becomes an approved PRD; both suites score 95% or higher |
 | 8 | G2, publishing and end-to-end evals (done) | See exit criteria |
-| 9 | Haiku comparison | Each agent's default tier is set from eval results |
+| 9 | Haiku comparison (done) | Each agent's default tier is set from eval results |
 
 The story flow comes before the PRD step on purpose: it has known-good results to check against, so it proves the new runtime and evals before we add untested agents.
 
@@ -171,6 +171,8 @@ PR 8 publishes issues with a `factory:proposed` label and never `factory:approve
 - A paused run can be answered in the UI and resumed after a worker restart.
 
 The two end-to-end criteria were met on 2026-12-29: 96.7% (58 of 60) and 24 of 24, for $0.90. Approved stories that then ask a person to fill in TBD details count as reaching the expected end. See `evals/SCORES.md`.
+
+The Haiku comparison ran the same day. Triage, the story writer and the intake analyst moved to Haiku; the story reviewer and the requirements auditor stay on Sonnet. On that mix the end-to-end eval scored 98.3% (59 of 60) and 24 of 24, for $0.42.
 
 For reference, certification scored 90.0%, 98.3% and 100% across three versions, at about $0.03 per run. Those runs also included the two test agents, so the numbers are not directly comparable.
 

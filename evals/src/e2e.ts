@@ -1,5 +1,5 @@
 /**
- * Run the end-to-end eval. Costs money: about $1 on Sonnet for the full set (20 requests, three runs each).
+ * Run the end-to-end eval. Costs money: about $0.45 for the full set (20 requests, three runs each).
  *   pnpm eval:e2e                              every request, three times
  *   pnpm eval:e2e --repeat 1 --filter vague    fewer runs
  *   pnpm eval:e2e --tier haiku                 every agent on another tier
@@ -80,7 +80,7 @@ const deps: RefineDeps = {
   db,
   config,
   personas: { triage: persona("triage", "triage"), writer: persona("story-writer", "story"), reviewer: persona("story-reviewer", "story_review") },
-  // More retries than production's two: a rate limit caused by running requests side by side says nothing about the workflow.
+  // More retries than production's five: a rate limit caused by running requests side by side says nothing about the workflow.
   runtimes: { messages: new MessagesRuntime(new Anthropic({ apiKey: config.ANTHROPIC_API_KEY, maxRetries: 8 }), (model) => currentPrice(db, model)) },
   policy: { defaultRuntime: "messages", byPersona: {}, byRepo: {}, pinnedRepos: [] },
   log: (msg, extra) => {

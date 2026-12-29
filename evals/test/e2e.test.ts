@@ -91,7 +91,7 @@ describe.skipIf(!url)("end-to-end run with scripted agents (integration)", async
   it("approved stories are a success for a buildable request, with the cost from the ledger", async () => {
     const r = await runCase(deps([ready, story, '{"verdict":"approve","findings":[]}']), job("complete"), "e2e-test");
     expect(r).toMatchObject({ status: "stories_ready", success: true, calls: 3, gateFailures: 0, inputTokens: 3000 });
-    expect(r.costUsd).toBeCloseTo(0.021);
+    expect(r.costUsd).toBeCloseTo(0.0077, 4); // triage and the writer on Haiku, the reviewer on Sonnet
     expect(Object.keys(r.byAgent).sort()).toEqual(["story-reviewer", "story-writer", "triage"]);
   });
 
