@@ -53,8 +53,9 @@ export const reviewFindingTypes = (output: string, { vars }: Context) =>
     return grade(missing.length === 0, missing.length ? `missing ${missing.join(", ")}; got [${got.join(", ")}]` : `found [${got.join(", ")}]`);
   });
 
-/** As in production: once its questions are answered, the analyst may not ask again. */
-const intake = (output: string, { vars }: Context) => intakeGate(output, { mayAsk: !vars.answers?.trim() });
+/** As in production: once its questions are answered, or it has drafted a PRD, the analyst may not ask. */
+const intake = (output: string, { vars }: Context) =>
+  intakeGate(output, { mayAsk: !vars.answers?.trim() && !vars.findings?.includes("Previous PRD:") });
 
 export const intakeContract = (output: string, context: Context) => fromFindings(intake(output, context).verdict.findings);
 
@@ -75,6 +76,25 @@ export const intakeShape = (output: string, context: Context) =>
     if (vars.expect_open_question === "yes" && !open.length) problems.push("no open question");
     if (vars.open_question_starts && !open.some((q) => q.startsWith(vars.open_question_starts!))) problems.push(`no open question starting "${vars.open_question_starts}"`);
     for (const s of list(vars.forbidden)) if (JSON.stringify(r.prd).includes(s)) problems.push(`repeats "${s.slice(0, 4)}..."`);
+    return fromFindings(problems);
+  });
+
+/**
+ * Redraft cases: is every finding fixed, and is what the findings did not mention still there?
+ * `removed` patterns may appear nowhere in the PRD, each `kept` pattern must appear somewhere in it,
+ * and each `asks` pattern must appear in an open question. Patterns ignore case.
+ */
+export const intakeRevision = (output: string, context: Context) =>
+  withValue(intake(output, context), (r) => {
+    if (r.action !== "draft") return grade(false, "asked questions instead of redrafting");
+    const { vars } = context;
+    const whole = JSON.stringify(r.prd);
+    const hit = (pattern: string, text: string) => new RegExp(pattern, "i").test(text);
+    const problems = [
+      ...list(vars.removed).filter((p) => hit(p, whole)).map((p) => `still has /${p}/`),
+      ...list(vars.kept).filter((p) => !hit(p, whole)).map((p) => `lost /${p}/`),
+      ...list(vars.asks).filter((p) => !r.prd.open_questions.some((q) => hit(p, q))).map((p) => `no open question about /${p}/`),
+    ];
     return fromFindings(problems);
   });
 

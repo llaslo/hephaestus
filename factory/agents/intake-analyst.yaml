@@ -1,13 +1,14 @@
 # Turns a rough brief into a PRD, or asks what it must know first.
 # New in Hephaestus: there is no certification baseline. Any edit to the prompt is a new version:
 # add a file, raise `version`, and run the evals again before switching.
+# v2 adds one rule, after the redraft eval cases: with findings in hand, redraft and never ask.
 name: intake-analyst
-version: 1
+version: 2
 category: strategic_planning
-defaultTier: haiku   # scored 96.3% on Haiku, 2026-12-29 (evals/SCORES.md)
+defaultTier: haiku   # v2 scored 98.5% on Haiku, 2026-12-29 (evals/SCORES.md)
 runtime: messages
 maxTurns: 1
 budgetUsd: 0.30
 timeoutSeconds: 300
-prompt: prompts/intake-analyst.v1.md
+prompt: prompts/intake-analyst.v2.md
 output: intake

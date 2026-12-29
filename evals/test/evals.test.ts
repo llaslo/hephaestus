@@ -27,7 +27,8 @@ describe.each(SUITES)("%s suite", (name) => {
   });
 
   it("uses only checks that exist", () => {
-    for (const a of s.defaultTest.assert.filter((x) => x.type === "javascript")) {
+    const own = s.tests.flatMap((t) => t.assert ?? []).filter((x) => x.value.startsWith("file://")); // others are inline code
+    for (const a of [...s.defaultTest.assert.filter((x) => x.type === "javascript"), ...own]) {
       const fn = /^file:\/\/\.\.\/dist\/adapters\.js:(\w+)$/.exec(a.value)?.[1];
       expect(adapters).toHaveProperty(fn!);
     }
@@ -68,6 +69,26 @@ describe("checks", () => {
     expect(adapters.intakeShape(draft, { vars: { ...vars, forbidden: '["warehouse"]' } }).pass).toBe(false);
     expect(adapters.intakeShape(JSON.stringify({ action: "draft", prd: { ...prd, users: ["Leads and agents"] } }), { vars: { expected_action: "draft" } }).pass).toBe(false);
     expect(adapters.intakeShape(ask, { vars: { expected_action: "ask" } }).pass).toBe(true);
+  });
+
+  it("scores a redraft on what was fixed, what was kept and what is now asked", () => {
+    const prd = {
+      title: "t", problem: "p", users: ["customer"], out_of_scope: [],
+      requirements: [{ id: "R1", text: "Customers can cancel an order that has not shipped." }],
+      open_questions: ["R1: How long is the cancellation window?"],
+    };
+    const draft = JSON.stringify({ action: "draft", prd });
+    const findings = "Previous PRD:\n{}\n\nFindings:\n- invention: R1 says 30 minutes";
+    const vars = { expected_action: "draft", findings, removed: '["30.minute"]', kept: '["not shipped"]', asks: '["how long"]' };
+    expect(adapters.intakeRevision(draft, { vars }).pass).toBe(true);
+    expect(adapters.intakeRevision(draft, { vars: { ...vars, removed: '["cancel"]' } }).reason).toBe("still has /cancel/");
+    expect(adapters.intakeRevision(draft, { vars: { ...vars, kept: '["refund"]' } }).reason).toBe("lost /refund/");
+    expect(adapters.intakeRevision(draft, { vars: { ...vars, asks: '["not shipped"]' } }).reason).toBe("no open question about /not shipped/");
+    // After a PRD exists the analyst may not ask, as in production. A retry after a gate failure has no PRD yet.
+    const ask = '{"action":"ask","questions":["How long?"]}';
+    expect(adapters.intakeContract(ask, { vars }).pass).toBe(false);
+    expect(adapters.intakeRevision(ask, { vars }).pass).toBe(false);
+    expect(adapters.intakeContract(ask, { vars: { findings: "Findings:\n- format: R1 says TBD" } }).pass).toBe(true);
     // Once answers exist, asking again fails the contract itself.
     expect(adapters.intakeContract(ask, { vars: { answers: "Q: x\nA: y" } }).pass).toBe(false);
     expect(adapters.intakeContract(ask, { vars: {} }).pass).toBe(true);

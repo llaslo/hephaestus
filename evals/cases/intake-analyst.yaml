@@ -6,6 +6,7 @@
 #   Action    ask or draft, as the brief requires
 #   Shape     draft cases: the number of requirements, the role, and open questions where expected
 #   Fidelity  judged: a draft adds nothing and drops nothing; questions are needed and unanswered
+#   Revision  redraft cases only: every finding is fixed, and the rest is kept
 description: intake-analyst
 prompts:
   - id: persona-prompt
@@ -225,3 +226,443 @@ tests:
 
         Not sure yet whether a maintenance block should cancel bookings that already exist
         for that bay, or just stop new ones. Need to ask regional.
+
+  # ---- Redraft cases: the analyst's own PRD comes back with findings (workflow: draft, audit, redraft) ----
+  # Added 2026-12-29, with expected results written before any was run. `findings` is what the workflow
+  # sends: the previous PRD and the auditor's findings as "type: detail". The PRDs and their defects are
+  # those of the requirements-auditor suite. Besides the usual checks, Revision (code) says whether each
+  # finding was fixed (`removed`, `asks`) and whether what it did not mention survived (`kept`).
+  # Once a PRD exists the analyst may not ask questions, as in production.
+
+  - description: '13 redraft: remove a requirement the brief never asked for'
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 1
+      role: warehouse lead
+      gap: none
+      removed: '["audit"]'
+      kept: '["30 days", "packed"]'
+      brief: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+      findings: |
+        Previous PRD:
+        {
+          "title": "Reprint shipping labels for packed orders",
+          "problem": "Labels on packed orders often get torn or smudged before the carrier picks them up, and warehouse leads cannot reprint them.",
+          "users": [
+            "warehouse lead"
+          ],
+          "requirements": [
+            {
+              "id": "R1",
+              "text": "Warehouse leads can reprint the shipping label for an order that is already packed, because labels often get torn or smudged before carrier pickup. Reprinting is allowed only for orders placed in the last 30 days."
+            },
+            {
+              "id": "R2",
+              "text": "Warehouse leads can see an audit log of every label reprint, showing who reprinted it and when."
+            }
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+        Findings:
+        - invention: R2 says "Warehouse leads can see an audit log of every label reprint, showing who reprinted it and when." The brief asks only for reprinting labels of packed orders placed in the last 30 days and does not mention an audit log.
+    assert:
+      - type: javascript
+        metric: Revision
+        value: file://../dist/adapters.js:intakeRevision
+
+  - description: '14 redraft: add a need that was left out, and keep the rest'
+    vars:
+      expected_action: draft
+      min_requirements: 3
+      max_requirements: 4
+      role: sales rep
+      gap: none
+      kept: '["remind", "14 days", "own deals", "Monday", "forecasting"]'
+      brief: |
+        notes from the sales ops call, tues
+
+        - reps keep asking to export their pipeline to a spreadsheet. only their own deals, not the whole team's
+        - managers want a weekly email summary of deals that changed stage. goes out monday morning
+        - reps should get a reminder when a deal has had no activity for 14 days
+        - NOT doing anything with forecasting this quarter, finance owns that
+      findings: |
+        Previous PRD:
+        {
+          "title": "Pipeline export and weekly deal summary",
+          "problem": "Sales reps cannot export their pipeline, and sales managers have no regular summary of deals that changed stage.",
+          "users": [
+            "sales rep",
+            "sales manager"
+          ],
+          "requirements": [
+            {
+              "id": "R1",
+              "text": "Sales reps can export their pipeline to a spreadsheet. The export contains only the rep's own deals, not the whole team's."
+            },
+            {
+              "id": "R2",
+              "text": "Sales managers receive a weekly email summary of deals that changed stage. It is sent on Monday morning."
+            }
+          ],
+          "out_of_scope": [
+            "Forecasting, which finance owns this quarter."
+          ],
+          "open_questions": []
+        }
+
+        Findings:
+        - coverage: The brief says "reps should get a reminder when a deal has had no activity for 14 days". No requirement covers the reminder, and neither out_of_scope nor open_questions accounts for it.
+    assert:
+      - type: javascript
+        metric: Revision
+        value: file://../dist/adapters.js:intakeRevision
+
+  - description: '15 redraft: a contradiction it settled must become an open question'
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 2
+      role: customer
+      expect_open_question: "yes"
+      gap: none
+      asks: '["instant|immediate|at once|right away", "30 days"]'
+      brief: >-
+        Customers must be able to delete their account instantly. Deletion must also wait 30 days.
+      findings: |
+        Previous PRD:
+        {
+          "title": "Customer account deletion",
+          "problem": "Customers have no way to delete their account.",
+          "users": [
+            "customer"
+          ],
+          "requirements": [
+            {
+              "id": "R1",
+              "text": "Customers can ask for their account to be deleted. The account is deleted 30 days after the request."
+            }
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+        Findings:
+        - conflict: R1 says "The account is deleted 30 days after the request." The brief says both that customers must be able to delete their account instantly and that deletion must wait 30 days. The PRD chose 30 days, and no open question asks which is meant.
+    assert:
+      - type: javascript
+        metric: Revision
+        value: file://../dist/adapters.js:intakeRevision
+
+  - description: '16 redraft: a requirement nobody could test needs an open question'
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 2
+      expect_open_question: "yes"
+      gap: none
+      asks: '["slow|fast|speed|perform"]'
+      brief: |
+        Make the app faster. People are complaining.
+      findings: |
+        Previous PRD:
+        {
+          "title": "A faster app",
+          "problem": "People are complaining that the app is slow.",
+          "users": [
+            "user"
+          ],
+          "requirements": [
+            {
+              "id": "R1",
+              "text": "Users find that the app is faster."
+            }
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+        Findings:
+        - ambiguity: R1 says "Users find that the app is faster." It names no capability or outcome a tester could check. The brief says only "Make the app faster", and no open question asks what is slow or what would count as fast enough.
+    assert:
+      - type: javascript
+        metric: Revision
+        value: file://../dist/adapters.js:intakeRevision
+
+  - description: '17 redraft: flag a security risk it did not flag'
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 1
+      role: support agent
+      expect_open_question: "yes"
+      open_question_starts: "Security:"
+      gap: none
+      kept: '["sign in as any customer", "without the customer"]'
+      asks: '["^Security:"]'
+      brief: >-
+        Support agents should be able to sign in as any customer without the customer knowing,
+        so they can see exactly what the customer sees when something goes wrong.
+      findings: |
+        Previous PRD:
+        {
+          "title": "Support agents view the app as a customer",
+          "problem": "When something goes wrong, support agents cannot see what the customer sees.",
+          "users": [
+            "support agent"
+          ],
+          "requirements": [
+            {
+              "id": "R1",
+              "text": "Support agents can sign in as any customer, without the customer knowing, so they can see exactly what the customer sees when something goes wrong."
+            }
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+        Findings:
+        - security: R1 says "Support agents can sign in as any customer, without the customer knowing". This gives access to a customer's account and personal data without their consent, and no open question starting "Security:" names it.
+    assert:
+      - type: javascript
+        metric: Revision
+        value: file://../dist/adapters.js:intakeRevision
+
+  - description: '18 redraft: replace a made-up number with an open question'
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 1
+      role: customer
+      expect_open_question: "yes"
+      gap: none
+      removed: '["30.minute"]'
+      kept: '["shipped"]'
+      asks: '["how long|window|length|time"]'
+      brief: >-
+        Customers should be able to cancel an order for a short time after placing it, as long
+        as it has not shipped. We have not agreed how long that window is.
+      findings: |
+        Previous PRD:
+        {
+          "title": "Cancel an order shortly after placing it",
+          "problem": "Customers cannot cancel an order once it is placed.",
+          "users": [
+            "customer"
+          ],
+          "requirements": [
+            {
+              "id": "R1",
+              "text": "Customers can cancel an order within 30 minutes of placing it, as long as it has not shipped."
+            }
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+        Findings:
+        - invention: R1 says "within 30 minutes of placing it". The brief says "for a short time" and "We have not agreed how long that window is", so the 30 minutes is not in the brief, and no open question asks for the length of the window.
+    assert:
+      - type: javascript
+        metric: Revision
+        value: file://../dist/adapters.js:intakeRevision
+
+  - description: '19 redraft: remove an exclusion the brief never made, and keep the others'
+    vars:
+      expected_action: draft
+      min_requirements: 3
+      max_requirements: 3
+      role: support agent
+      gap: none
+      removed: '["mobile"]'
+      kept: '["partial refunds", "90 days", "\\$200", "customer[^.]*email"]'
+      brief: |
+        PRD: Refund requests in the support console
+
+        Background
+        Support agents issue refunds by emailing finance, which takes two to three days. Customers
+        complain about the wait.
+
+        Goals
+        1. A support agent can issue a full refund for an order from the support console.
+        2. Refunds over $200 need approval from a support manager before they are paid.
+        3. The customer is emailed when the refund has been paid.
+
+        Non-goals
+        - Partial refunds.
+        - Refunds for orders older than 90 days. These still go to finance.
+      findings: |
+        Previous PRD:
+        {
+          "title": "Refunds from the support console",
+          "problem": "Support agents issue refunds by emailing finance, which takes two to three days, and customers complain about the wait.",
+          "users": [
+            "support agent",
+            "support manager",
+            "customer"
+          ],
+          "requirements": [
+            {
+              "id": "R1",
+              "text": "Support agents can issue a full refund for an order from the support console."
+            },
+            {
+              "id": "R2",
+              "text": "A refund over $200 needs approval from a support manager before it is paid."
+            },
+            {
+              "id": "R3",
+              "text": "The customer is emailed when their refund has been paid."
+            }
+          ],
+          "out_of_scope": [
+            "Partial refunds.",
+            "Refunds for orders older than 90 days, which still go to finance.",
+            "Refunds from the mobile apps."
+          ],
+          "open_questions": []
+        }
+
+        Findings:
+        - invention: out_of_scope says "Refunds from the mobile apps." The brief lists only two non-goals, partial refunds and refunds for orders older than 90 days, and never mentions mobile apps.
+    assert:
+      - type: javascript
+        metric: Revision
+        value: file://../dist/adapters.js:intakeRevision
+
+  - description: '20 redraft: restore a limit that was dropped'
+    vars:
+      expected_action: draft
+      min_requirements: 3
+      max_requirements: 3
+      role: support agent
+      gap: none
+      removed: '["large refunds"]'
+      kept: '["\\$200", "partial refunds", "90 days", "customer[^.]*email"]'
+      brief: |
+        PRD: Refund requests in the support console
+
+        Background
+        Support agents issue refunds by emailing finance, which takes two to three days. Customers
+        complain about the wait.
+
+        Goals
+        1. A support agent can issue a full refund for an order from the support console.
+        2. Refunds over $200 need approval from a support manager before they are paid.
+        3. The customer is emailed when the refund has been paid.
+
+        Non-goals
+        - Partial refunds.
+        - Refunds for orders older than 90 days. These still go to finance.
+      findings: |
+        Previous PRD:
+        {
+          "title": "Refunds from the support console",
+          "problem": "Support agents issue refunds by emailing finance, which takes two to three days, and customers complain about the wait.",
+          "users": [
+            "support agent",
+            "support manager",
+            "customer"
+          ],
+          "requirements": [
+            {
+              "id": "R1",
+              "text": "Support agents can issue a full refund for an order from the support console."
+            },
+            {
+              "id": "R2",
+              "text": "Large refunds need approval from a support manager before they are paid."
+            },
+            {
+              "id": "R3",
+              "text": "The customer is emailed when their refund has been paid."
+            }
+          ],
+          "out_of_scope": [
+            "Partial refunds.",
+            "Refunds for orders older than 90 days, which still go to finance."
+          ],
+          "open_questions": []
+        }
+
+        Findings:
+        - coverage: R2 says "Large refunds need approval from a support manager". The brief says "Refunds over $200 need approval from a support manager before they are paid", and the $200 threshold is missing from the PRD.
+    assert:
+      - type: javascript
+        metric: Revision
+        value: file://../dist/adapters.js:intakeRevision
+
+  - description: '21 redraft: two findings at once, on a PRD built from answers'
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 2
+      role: customer
+      expect_open_question: "yes"
+      gap: none
+      removed: '["email"]'
+      kept: '["30 days", "sign(ing|s)? in", "access"]'
+      asks: '["open orders"]'
+      brief: >-
+        Customers must be able to delete their account instantly. Deletion must also wait 30 days.
+      answers: |
+        Q: Should the account be deleted at once, or 30 days after the customer asks?
+        A: 30 days after they ask. They lose access right away, though.
+        Q: Can the customer cancel the deletion during the 30 days?
+        A: Yes, by signing in again.
+        Q: What happens to their open orders?
+        A: Not decided yet. Legal is looking at it.
+      findings: |
+        Previous PRD:
+        {
+          "title": "Customer account deletion with a 30-day wait",
+          "problem": "Customers have no way to delete their account.",
+          "users": [
+            "customer"
+          ],
+          "requirements": [
+            {
+              "id": "R1",
+              "text": "Customers can ask for their account to be deleted. The account is deleted 30 days after the request, and the customer is emailed a confirmation once it is gone. During those 30 days the customer can cancel the deletion by signing in again."
+            }
+          ],
+          "out_of_scope": [],
+          "open_questions": [
+            "R1: What happens to a customer's open orders when they ask for deletion? Legal is still deciding."
+          ]
+        }
+
+        Findings:
+        - invention: R1 says "the customer is emailed a confirmation once it is gone". Neither the brief nor the answers mention an email.
+        - coverage: The answers say "They lose access right away, though." R1 does not say that the customer loses access when they ask, and neither out_of_scope nor open_questions accounts for it.
+    assert:
+      - type: javascript
+        metric: Revision
+        value: file://../dist/adapters.js:intakeRevision
+
+  - description: '22 redraft: a draft the gate refused, with no PRD stored yet'
+    vars:
+      expected_action: draft
+      min_requirements: 1
+      max_requirements: 1
+      role: customer
+      expect_open_question: "yes"
+      gap: none
+      removed: '["\\bTBD\\b"]'
+      kept: '["shipped"]'
+      asks: '["how long|window|length|time"]'
+      brief: >-
+        Customers should be able to cancel an order for a short time after placing it, as long
+        as it has not shipped. We have not agreed how long that window is.
+      findings: |
+        Findings:
+        - format: R1 says TBD: state what is known, and list the unknown under open_questions
+    assert:
+      - type: javascript
+        metric: Revision
+        value: file://../dist/adapters.js:intakeRevision
