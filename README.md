@@ -32,8 +32,8 @@ Agentic software factory: turns business requirements into PRDs and user stories
 | Path | What it is |
 | --- | --- |
 | `packages/core` | Ledger schema (Drizzle + PostgreSQL), pricing and cost calculation, Model Router, placement policy, gates, persona loader |
-| `apps/worker` | pg-boss worker: GitHub polling, hello flow, Managed Agents, local Docker and Messages API runtimes |
-| `apps/web` | Next.js operations ledger UI on `localhost:3000` |
+| `apps/worker` | pg-boss worker: GitHub polling, the hello, brief-to-PRD and request-to-story flows, Managed Agents, local Docker and Messages API runtimes |
+| `apps/web` | Next.js app on `127.0.0.1:3000`: submit briefs, approve PRDs, answer questions, and see the operations ledger |
 | `packages/runner` | Agent SDK runner used inside the local container (and later on GitHub Actions runners) |
 | `factory/agents/*.yaml` | Persona definitions: model tier, tools, budget, prompt, output kind |
 | `factory/agents/prompts/*.md` | Evaluated prompts, one file per version. Never edit one in place: add a version and run its evals |
@@ -74,9 +74,22 @@ pnpm request --show <id>          # progress, cost, finished stories, or the que
 
 Triage routes the request. Each feature then gets a story, which a reviewer approves or sends back, up to three drafts. The workflow stops and asks a person when only a person can decide, when a story leaves details as TBD, and when a draft, retry or budget limit is reached. Publishing stories as GitHub issues is still to come.
 
+### Turn a brief into a PRD
+
+A brief is a rough description of what you need: a paragraph, meeting notes, an email or an existing PRD. Submit one at http://127.0.0.1:3000/briefs, or from the command line:
+
+```bash
+pnpm request --brief "Warehouse leads need to reprint shipping labels for packed orders."
+pnpm request --brief --file /path/to/brief.txt --repo owner/name
+```
+
+The Intake Analyst writes a PRD with numbered requirements. If the brief is too vague, contradicts itself or is not a request for new behaviour, it first asks up to five questions, once; you answer them in the Decision Inbox, and anything you leave unanswered becomes an open question in the PRD. The Requirements Auditor then compares the PRD with the brief, and the analyst redrafts from its findings, up to three drafts.
+
+Every PRD stops for a person. On the approval page you can edit any section, then approve or reject. Approving signs exactly the text you approved: the worker checks the signature, stores that version as approved, and records each requirement. If the auditor still had findings after the third draft, they are shown above the PRD for you to fix. Writing stories from an approved PRD is still to come.
+
 ### Answer questions in the Decision Inbox
 
-Open http://127.0.0.1:3000/decisions and sign in with GitHub. For each question you can reject the request, continue (when the factory itself stopped, such as a budget limit), or correct it: set the role and features, and keep, edit or clear each story. A story you leave in place is approved as written, by you; a cleared one is written and reviewed again.
+Open http://127.0.0.1:3000/decisions and sign in with GitHub. For each question about a request you can reject the request, continue (when the factory itself stopped, such as a budget limit), or correct it: set the role and features, and keep, edit or clear each story. A story you leave in place is approved as written, by you; a cleared one is written and reviewed again.
 
 Every answer is signed with `HEPH_APPROVAL_KEY` and applied once. The worker checks the signature before acting, and asks again if an answer was changed after it was given or its author has since been taken off the allow-list.
 

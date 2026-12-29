@@ -1,7 +1,8 @@
 /**
- * Submit a request for the worker to turn into stories, or see how one is doing.
+ * Submit a request for the worker to turn into stories, or a brief to turn into a PRD, or see how one is doing.
  *   pnpm request "Customers should be able to cancel an order before it ships."
- *   pnpm request --file brief.txt --repo owner/name
+ *   pnpm request --file request.txt --repo owner/name
+ *   pnpm request --brief --file brief.txt
  *   pnpm request --show <id>
  */
 import { readFile } from "node:fs/promises";
@@ -9,14 +10,14 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { config as loadEnv } from "dotenv";
-import { and, createDb, desc, eq, loadConfig, schema, submitRequest, type Db } from "@hephaestus/core";
+import { and, createDb, desc, eq, latestPrd, loadConfig, renderPrd, schema, submitRequest, type Db } from "@hephaestus/core";
 
 loadEnv({ path: join(dirname(fileURLToPath(import.meta.url)), "../../../.env.local"), quiet: true });
 
 const { values, positionals } = parseArgs({
   args: process.argv.slice(2).filter((a) => a !== "--"),
   allowPositionals: true,
-  options: { file: { type: "string" }, repo: { type: "string" }, show: { type: "string" } },
+  options: { file: { type: "string" }, repo: { type: "string" }, show: { type: "string" }, brief: { type: "boolean" } },
 });
 const config = loadConfig();
 const db = createDb(config.DATABASE_URL);
@@ -34,7 +35,11 @@ async function submit() {
   if (Boolean(values.file) === Boolean(positionals.length)) throw new Error('give the request as "text" or with --file, not both');
   if (values.repo && !config.HEPH_REPOS.includes(values.repo)) throw new Error(`${values.repo} is not in HEPH_REPOS`);
   const text = values.file ? await readFile(resolve(process.env.INIT_CWD ?? ".", values.file), "utf8") : positionals.join(" ");
-  const { request, removed } = await submitRequest(db, { text, source: "cli", repo: values.repo }, config.HEPH_FINGERPRINT_KEY);
+  const { request, removed } = await submitRequest(
+    db,
+    { text, source: "cli", repo: values.repo, workflow: values.brief ? "intake" : "refine" },
+    config.HEPH_FINGERPRINT_KEY,
+  );
   console.log(`Submitted ${request.id}`);
   if (removed) console.log(`Removed ${removed} credential(s) or email address(es) before saving.`);
   console.log(`See progress: pnpm request --show ${request.id}`);
@@ -58,6 +63,8 @@ async function show(db: Db, id: string) {
   }
   console.log(`  total $${ops.reduce((s, o) => s + Number(o.costUsd), 0).toFixed(4)}`);
   for (const d of drafts.filter((x) => x.approvedAt)) console.log(`\n--- Story ${d.featureIndex + 1} (draft ${d.round}, approved by the reviewer) ---\n${d.body}`);
+  const prd = await latestPrd(db, id);
+  if (prd) console.log(`\n--- PRD version ${prd.version} (${prd.approvedAt ? "approved by a person" : "not approved yet"}) ---\n${renderPrd(prd.content)}`);
   if (request.status !== "needs_human") return;
   const [ask] = await db
     .select()

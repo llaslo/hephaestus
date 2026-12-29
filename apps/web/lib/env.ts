@@ -22,5 +22,8 @@ export function webEnv() {
     clientSecret: process.env.GITHUB_APP_CLIENT_SECRET ?? "",
     allowed: allowList(process.env.HEPH_ALLOWED_GITHUB_USERS),
     approvalKey: (process.env.HEPH_APPROVAL_KEY ?? "").length >= 32 ? process.env.HEPH_APPROVAL_KEY : undefined,
+    fingerprintKey: (process.env.HEPH_FINGERPRINT_KEY ?? "").length >= 32 ? process.env.HEPH_FINGERPRINT_KEY : undefined,
+    /** Where a brief's stories can be published. */
+    repos: (process.env.HEPH_REPOS ?? "").split(",").map((r) => r.trim()).filter(Boolean),
   };
 }

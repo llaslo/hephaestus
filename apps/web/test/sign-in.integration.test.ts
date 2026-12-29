@@ -108,6 +108,33 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-in (integration)", async () => 
     expect(await actions.decideAction({}, form)).toEqual({ error: "No such question." });
   });
 
+  it("a brief needs a session, is refused politely when it cannot be used, and is saved without its credentials", async () => {
+    vi.stubEnv("HEPH_REPOS", "acme/shop");
+    vi.stubEnv("HEPH_FINGERPRINT_KEY", "f".repeat(32));
+    const brief = (text: string, repo = "acme/shop") => {
+      const form = new FormData();
+      form.set("brief", text);
+      form.set("repo", repo);
+      return actions.submitBriefAction({}, form);
+    };
+    await expect(brief("Leads need to reprint labels.")).rejects.toThrow("redirect /login");
+    await signIn();
+    expect(await brief("   ")).toEqual({ error: "The brief is empty.", text: "   " });
+    expect(await brief("Reprint labels.", "someone/else")).toMatchObject({ error: "That repository is not one Hephaestus watches." });
+
+    const to = await brief("Leads need to reprint labels. Test login password: hunter2secret").catch((err: Error) => err.message);
+    const id = /^redirect \/briefs\/([0-9a-f-]{36})\?removed=1$/.exec(String(to))?.[1];
+    expect(id).toBeDefined();
+    const { briefView } = await import("@hephaestus/core");
+    const view = await briefView(db, id!);
+    const user = await sessionUser(db, jar.get(SESSION_COOKIE), allowList(`${ALICE}`));
+    expect(view!.request).toMatchObject({ workflow: "intake", source: "web", repo: "acme/shop", status: "open", submittedByUserId: user!.id });
+    expect(view!.request.body).toBe("Leads need to reprint labels. Test login password: [REDACTED]");
+    // Not left open for a worker that happens to be running against this database.
+    const { schema, eq } = await import("@hephaestus/core");
+    await db.update(schema.requests).set({ status: "rejected" }).where(eq(schema.requests.id, id!));
+  });
+
   it.each(["constructor", "nonsense"])("shows an ordinary message for /login?error=%s", async (error) => {
     const page = (await import("../app/login/page")).default;
     const html = JSON.stringify(await page({ searchParams: Promise.resolve({ error }) }));

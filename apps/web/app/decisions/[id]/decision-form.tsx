@@ -12,7 +12,17 @@ interface Feature {
  * "Proceed" replaces the plan: these features, for this role. A story left in a box is approved as
  * written, by you; an empty box is written and reviewed again.
  */
-export function DecisionForm(props: { decisionId: string; canContinue: boolean; role: string; features: Feature[]; request: string }) {
+export function DecisionForm(props: {
+  decisionId: string;
+  /** Set for a question about a brief, which has no plan to correct: continue or reject only. */
+  briefId?: string;
+  canContinue: boolean;
+  canProceed: boolean;
+  subject: "request" | "brief";
+  role: string;
+  features: Feature[];
+  request: string;
+}) {
   const [state, action, pending] = useActionState<DecideState, FormData>(decideAction, {});
   const [role, setRole] = useState(props.role);
   const [features, setFeatures] = useState<Feature[]>(props.features.length ? props.features : [{ feature: props.request, story: "" }]);
@@ -27,12 +37,14 @@ export function DecisionForm(props: { decisionId: string; canContinue: boolean; 
       <h2>Your answer</h2>
       <form action={action} className="inline">
         <input type="hidden" name="decisionId" value={props.decisionId} />
+        {props.briefId && <input type="hidden" name="briefId" value={props.briefId} />}
         {props.canContinue && (
           <button name="payload" value={JSON.stringify({ action: "continue" })} disabled={pending}>Continue from where it stopped</button>
         )}
-        <button name="payload" value={JSON.stringify({ action: "reject", note: "" })} disabled={pending}>Reject the request</button>
-        <span className="muted">or {rewrite ? "rewrite the request" : "correct the plan"} below.</span>
+        <button name="payload" value={JSON.stringify({ action: "reject", note: "" })} disabled={pending}>Reject the {props.subject}</button>
+        {props.canProceed && <span className="muted">or {rewrite ? "rewrite the request" : "correct the plan"} below.</span>}
       </form>
+      {props.canProceed && <>
       <h2>{rewrite ? "Rewrite the request so it answers the question" : "Correct the plan"}</h2>
       <p className="muted">
         {rewrite
@@ -68,6 +80,7 @@ export function DecisionForm(props: { decisionId: string; canContinue: boolean; 
         <p className="muted">Changing a feature clears its story, so the new text is written from scratch.</p>
         <button type="submit" disabled={pending}>{rewrite ? "Send the rewritten request" : "Approve and continue"}</button>
       </form>
+      </>}
     </>
   );
 }

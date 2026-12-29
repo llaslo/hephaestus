@@ -21,7 +21,7 @@ import {
   type StoryReview,
   type Triage,
 } from "@hephaestus/core";
-import { MAX_ERRORS, runStep, whileOwned, type FlowDeps, type StepOutcome } from "../step.js";
+import { recoverRun, runStep, whileOwned, type FlowDeps, type StepOutcome } from "../step.js";
 
 export interface RefineDeps extends FlowDeps {
   personas: {
@@ -81,7 +81,7 @@ export async function runRefine(deps: RefineDeps, requestId: string): Promise<vo
   const { db, log } = deps;
   const seenAt = new Date();
   const [request] = await db.select().from(schema.requests).where(eq(schema.requests.id, requestId));
-  if (!request || request.status !== "open") return;
+  if (!request || request.status !== "open" || request.workflow !== "refine") return;
   // A person's answer becomes a fresh queued run, which the claim below picks up.
   const applied = await applyDecision(db, requestId, deps.config.HEPH_APPROVAL_KEY, deps.config.HEPH_ALLOWED_GITHUB_USERS);
   if (applied === "refused") {
@@ -108,7 +108,8 @@ export async function runRefine(deps: RefineDeps, requestId: string): Promise<vo
         await pauseRun(db, run, checkpoint);
       }
     },
-    (err) => recover(deps, request, run, checkpoint, ref, err),
+    (err) =>
+      recoverRun<Checkpoint>(deps, run, ref, err, (saved, findings) => askPerson(deps, request, run, saved, { type: "internal_error", findings, operationId: null })),
   );
 }
 
@@ -276,22 +277,4 @@ async function askPerson(deps: RefineDeps, request: Request, run: ClaimedRun, ch
     return row?.id;
   });
   log("request needs a person", { storyRef: `request:${request.id}`, type: stop.type, decisionRequest: id });
-}
-
-/** An unexpected error: pause and let the next poll resume, or ask a person once it keeps happening. */
-async function recover(deps: RefineDeps, request: Request, run: ClaimedRun, checkpoint: Checkpoint, ref: string, err: unknown): Promise<void> {
-  const { db, log } = deps;
-  log("run failed unexpectedly", { storyRef: ref, err: String(err) });
-  try {
-    // From the database: the failure may have undone a checkpoint that memory says was saved.
-    const [row] = await db.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.id, run.id));
-    const saved: Checkpoint = { ...row?.checkpoint };
-    saved.errors = (saved.errors ?? 0) + 1;
-    if (saved.errors < MAX_ERRORS) return await pauseRun(db, run, saved);
-    const findings = [`${saved.errors} internal errors. See the worker log for details.`];
-    await askPerson(deps, request, run, saved, { type: "internal_error", findings, operationId: null });
-  } catch (again) {
-    // The database is down. The heartbeat stops with us, so the run is reaped and resumed later.
-    log("could not record the failure; the run will be recovered once stale", { storyRef: ref, err: String(again) });
-  }
 }

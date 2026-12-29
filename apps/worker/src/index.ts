@@ -23,6 +23,7 @@ import { MessagesRuntime } from "./runtimes/messages.js";
 import { LocalDockerRuntime } from "./runtimes/local-docker.js";
 import { runHello, type HelloDeps } from "./flows/hello.js";
 import { runRefine, type RefineDeps } from "./flows/refine.js";
+import { runIntake, type IntakeDeps } from "./flows/intake.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 loadEnv({ path: join(root, ".env.local") });
@@ -38,6 +39,8 @@ interface QueuedIssue {
 const POLL_QUEUE = "poll-github";
 const HELLO_QUEUE = "hello-run";
 const REFINE_QUEUE = "refine-run";
+const INTAKE_QUEUE = "intake-run";
+const REQUEST_QUEUES = { refine: REFINE_QUEUE, intake: INTAKE_QUEUE } as const;
 
 /** Find a persona and check it produces what the flow expects. */
 function requirePersona<K extends OutputName>(personas: Map<string, Persona>, name: string, output: K): Persona & { output: K } {
@@ -56,6 +59,10 @@ async function main() {
     triage: requirePersona(personas, "triage", "triage"),
     writer: requirePersona(personas, "story-writer", "story"),
     reviewer: requirePersona(personas, "story-reviewer", "story_review"),
+  };
+  const intakePersonas: IntakeDeps["personas"] = {
+    analyst: requirePersona(personas, "intake-analyst", "intake"),
+    auditor: requirePersona(personas, "requirements-auditor", "prd_audit"),
   };
 
   const anthropic = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY });
@@ -94,7 +101,7 @@ async function main() {
       `HEPH_PINNED_REPOS: no configured runtime may run ${stranded.join(", ")}. Set LOCAL_RUNNER_SLOTS above 0, or unpin.`,
     );
   }
-  for (const p of [hello, ...Object.values(refinePersonas)]) {
+  for (const p of [hello, ...Object.values(refinePersonas), ...Object.values(intakePersonas)]) {
     if (p.budgetUsd > config.HEPH_RUN_BUDGET_USD) {
       throw new Error(`HEPH_RUN_BUDGET_USD must be at least ${p.budgetUsd}, the budget of one ${p.name} operation.`);
     }
@@ -109,13 +116,14 @@ async function main() {
   // The heartbeat fails a dead worker's job quickly, so its issue can be queued again.
   await boss.createQueue(HELLO_QUEUE, { policy: "exclusive", heartbeatSeconds: 60, expireInSeconds: 4 * 3600 });
   await boss.createQueue(REFINE_QUEUE, { policy: "exclusive", heartbeatSeconds: 60, expireInSeconds: 4 * 3600 });
+  await boss.createQueue(INTAKE_QUEUE, { policy: "exclusive", heartbeatSeconds: 60, expireInSeconds: 4 * 3600 });
 
   // Polling: GitHub cannot deliver webhooks to localhost.
   await boss.work(POLL_QUEUE, async () => {
     const reaped = await reapStaleRuns(db);
     if (reaped.length) log("recovered abandoned runs", { runs: reaped });
-    for (const requestId of await openRequests(db)) {
-      await boss.send(REFINE_QUEUE, { requestId }, { singletonKey: requestId, retryLimit: 0 });
+    for (const { id: requestId, workflow } of await openRequests(db)) {
+      await boss.send(REQUEST_QUEUES[workflow], { requestId }, { singletonKey: requestId, retryLimit: 0 });
     }
     for (const repo of config.HEPH_REPOS) {
       try {
@@ -148,6 +156,12 @@ async function main() {
   await boss.work<{ requestId: string }>(REFINE_QUEUE, async (jobs) => {
     for (const job of jobs) {
       await runRefine({ db, runtimes, personas: refinePersonas, policy, config, log }, job.data.requestId);
+    }
+  });
+
+  await boss.work<{ requestId: string }>(INTAKE_QUEUE, async (jobs) => {
+    for (const job of jobs) {
+      await runIntake({ db, runtimes, personas: intakePersonas, policy, config, log }, job.data.requestId);
     }
   });
 

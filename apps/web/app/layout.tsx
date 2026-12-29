@@ -18,6 +18,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <strong>Hephaestus</strong>
           {user && (
             <>
+              <Link href="/briefs">Briefs</Link>
               <Link href="/decisions">Decisions</Link>
               <Link href="/">Ledger</Link>
               <span className="spacer" />

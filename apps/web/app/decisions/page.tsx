@@ -2,6 +2,7 @@ import Link from "next/link";
 import { decisionInbox } from "@hephaestus/core";
 import { db } from "../../lib/db";
 import { requireUser } from "../../lib/session";
+import { label } from "./labels";
 
 export const dynamic = "force-dynamic";
 
@@ -14,15 +15,15 @@ export default async function DecisionsPage({ searchParams }: { searchParams: Pr
   const list = (items: typeof rows) => (
     <table>
       <thead>
-        <tr><th>Raised</th><th>Why</th><th>Request</th><th>Answer</th></tr>
+        <tr><th>Raised</th><th>Why</th><th>Request or brief</th><th>Answer</th></tr>
       </thead>
       <tbody>
         {items.map(({ ask, request }) => (
           <tr key={ask.id}>
             <td>{ask.createdAt.toISOString().replace("T", " ").slice(0, 16)}</td>
-            <td>{ask.type.replaceAll("_", " ")}</td>
+            <td>{label(ask.type)}</td>
             <td><Link href={`/decisions/${ask.id}`}>{request.body.slice(0, 110)}{request.body.length > 110 ? "…" : ""}</Link></td>
-            <td className="muted">{ask.status === "open" ? "—" : `${ask.decision ?? ask.status}${ask.decidedBy ? ` by ${ask.decidedBy}` : ""}`}</td>
+            <td className="muted">{ask.status === "open" ? "—" : `${label(ask.decision ?? ask.status)}${ask.decidedBy ? ` by ${ask.decidedBy}` : ""}`}</td>
           </tr>
         ))}
       </tbody>
