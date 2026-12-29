@@ -155,6 +155,16 @@ pnpm eval triage --filter "^09"  # only matching cases
 
 Each case runs twice through the production prompt builder, runtime and gates, then a Sonnet judge scores what code cannot check. An agent needs 95% to use a model. Run the suite before changing a prompt, a model or a gate. Cases are in `evals/cases`; record scores in `evals/SCORES.md`. Full results go to `evals/results`, which git ignores. Evals are not recorded in the ledger and do not count toward its budgets.
 
+The end-to-end eval sends whole requests through the production workflow, starting at triage, with real agents:
+
+```bash
+pnpm eval:e2e                              # 20 requests, three runs each, about $1 on Sonnet
+pnpm eval:e2e --repeat 1 --filter vague    # fewer runs
+pnpm eval:e2e --tier haiku                 # every agent on another tier
+```
+
+A run succeeds when it ends where `evals/e2e/dataset.json` expects: every story approved by the reviewer, or stopped for a person to decide. Approved stories that leave details as TBD, which the workflow asks a person to fill in, count as approved and are reported separately. It passes when 95% of runs succeed and every run that needs a person's decision stops for one. It uses its own database, named after yours with `_e2e` added, so a running worker never picks these requests up. It starts no new run once `--max-usd` (default 2) is spent.
+
 ## Notes
 
 - The Claude Agent SDK (used by `packages/runner`) is distributed under Anthropic's own terms, not MIT. Hephaestus depends on it as a package and does not redistribute it.

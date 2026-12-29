@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node dist/run.js",
+    "e2e": "node dist/e2e.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
