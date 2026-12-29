@@ -66,7 +66,9 @@ async function main() {
     auditor: requirePersona(personas, "requirements-auditor", "prd_audit"),
   };
 
-  const anthropic = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY });
+  // The SDK waits and retries a rate limit or an overloaded API itself: five tries is about 15 seconds.
+  // A refusal that outlasts them pauses the run until the next poll (see MAX_REFUSALS).
+  const anthropic = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY, maxRetries: 5 });
   const runtimes: Partial<Record<RuntimeKind, AgentRuntime>> = {
     messages: new MessagesRuntime(anthropic, (model) => currentPrice(db, model)),
   };

@@ -41,7 +41,9 @@ export type OperationOutcome<T> =
   | { kind: "passed"; operationId: string; value: T }
   | { kind: "failed_gate"; operationId: string; verdict: GateVerdict }
   /** The runtime failed. Says nothing about the model, so it must not count toward escalation. */
-  | { kind: "crashed"; operationId: string; error: string };
+  | { kind: "crashed"; operationId: string; error: string }
+  /** The provider refused the request because of load. Nothing ran; try again later. */
+  | { kind: "refused"; operationId: string; error: string };
 
 /** Run one agent once: ledger row first, then the agent, then the gates, then the row is closed. */
 export async function runOperation<K extends OutputName>(
@@ -87,6 +89,12 @@ export async function runOperation<K extends OutputName>(
       timeoutMs: persona.timeoutSeconds * 1000,
     });
   } catch (err) {
+    if (err instanceof RuntimeFailure && err.busy) {
+      // "cancelled": the attempt never ran. Kept apart from crashes, which are limited per step.
+      await finishOperation(db, { id: operationId, model: route.model, startedAt, result: err.partial, status: "cancelled", error: err.message });
+      log("operation refused by the provider", { operationId, error: err.message });
+      return { kind: "refused", operationId, error: err.message };
+    }
     return crashed(String(err), err instanceof RuntimeFailure ? err.partial : undefined);
   }
   if (isRuntimeFailure(result.stopReason)) return crashed(`runtime stopped: ${result.stopReason}`, result);

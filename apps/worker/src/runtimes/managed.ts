@@ -2,6 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import {
   centsStringToUsd,
   emptyUsage,
+  isBusyStatus,
+  providerBusy,
   RuntimeFailure,
   type AgentRunResult,
   type AgentRuntime,
@@ -104,6 +106,7 @@ export class ManagedAgentsRuntime implements AgentRuntime {
       });
     } catch (err) {
       // No session means no tokens: this failure is known to have cost nothing.
+      if (err instanceof Anthropic.APIError && isBusyStatus(err.status)) throw providerBusy(`could not create session: ${String(err)}`);
       throw new RuntimeFailure(`could not create session: ${String(err)}`, { usage: emptyUsage() });
     }
   }
