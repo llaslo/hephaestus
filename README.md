@@ -51,7 +51,7 @@ Agentic software factory: turns business requirements into PRDs and user stories
 ```bash
 pnpm install
 cp .env.example .env.local          # fill in ANTHROPIC_API_KEY, GITHUB_APP_ID, key path, HEPH_REPOS
-docker compose up -d                # PostgreSQL + Jaeger
+docker compose up -d                # PostgreSQL
 pnpm build
 pnpm db:migrate
 pnpm db:seed                        # model pricing (verify the rates in packages/core/src/pricing-seed.ts)
