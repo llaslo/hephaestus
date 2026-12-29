@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: hephaestus
       POSTGRES_DB: hephaestus
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5440:5432" # 5440 on this machine, so it does not clash with another project's PostgreSQL on 5432
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
