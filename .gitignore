@@ -2,6 +2,8 @@ node_modules/
 dist/
 evals/results/
 .next/
+# Next.js rewrites this on every dev or build run.
+next-env.d.ts
 .turbo/
 coverage/
 *.log
