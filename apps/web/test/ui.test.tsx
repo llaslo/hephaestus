@@ -4,50 +4,67 @@ import { expect, it } from "vitest";
 import { briefSteps, type Progress } from "../app/briefs/[id]/steps";
 import { StoryBody } from "../app/stories/story-body";
 
-const base: Progress = { path: null, status: "open", submitted: "2026-12-30 14:02", prd: null, approver: null, ask: null, approvalPending: false, epics: 0, requirements: [], stories: 0 };
+const base: Progress = { path: "prd", status: "open", submitted: "2026-12-30 14:02", prd: null, approver: null, ask: null, approvalPending: false, epics: 0, requirements: [], stories: 0 };
 const draft = { version: 1, approved: false, audited: true };
 const approved = { version: 2, approved: true, audited: true };
 const states = (p: Partial<Progress>) => briefSteps({ ...base, ...p }).map((s) => s.state);
 const notes = (p: Partial<Progress>) => briefSteps({ ...base, ...p }).map((s) => s.note);
 
+it("a brief waits once for its path, unless the person picked one when they submitted it", () => {
+  const unchosen = (p: Partial<Progress>) => briefSteps({ ...base, path: null, ...p }).map((s) => [s.label, s.state, s.note]);
+  const sent = ["Brief submitted", "done", "2026-12-30 14:02 UTC"];
+  const later = [["Stories written", "upcoming", ""], ["Published", "upcoming", ""]];
+  expect(unchosen({})).toEqual([sent, ["Path chosen", "current", "An agent is suggesting one"], ...later]);
+  expect(unchosen({ status: "needs_human", ask: "path" })).toEqual([sent, ["Path chosen", "waiting", "Waiting for a person"], ...later]);
+  // Chosen, and the worker has not recorded it yet.
+  expect(unchosen({ status: "needs_human" })[1]).toEqual(["Path chosen", "current", "Recording your choice"]);
+  expect(unchosen({ status: "rejected" })[1]).toEqual(["Path chosen", "rejected", "Rejected"]);
+  // The sizer kept failing: the brief stops where it stands.
+  expect(unchosen({ status: "needs_human", ask: "escalation_cap" })[1]).toEqual(["Path chosen", "waiting", "Waiting for a person"]);
+  expect(briefSteps(base).map((s) => s.label)).toEqual(["Brief submitted", "Path chosen", "PRD drafted", "PRD approved", "Stories written", "Published"]);
+  expect(briefSteps(base)[1]).toEqual({ label: "Path chosen", state: "done", note: "PRD first" });
+  expect(briefSteps({ ...base, path: "epic" })[1]).toEqual({ label: "Path chosen", state: "done", note: "One epic" });
+});
+
 it("shows how far a brief has come, and where it waits for a person", () => {
-  expect(states({})).toEqual(["done", "current", "upcoming", "upcoming", "upcoming"]);
-  expect(states({ status: "needs_human", ask: "clarify" })).toEqual(["done", "waiting", "upcoming", "upcoming", "upcoming"]);
+  expect(states({})).toEqual(["done", "done", "current", "upcoming", "upcoming", "upcoming"]);
+  expect(states({ status: "needs_human", ask: "clarify" })).toEqual(["done", "done", "waiting", "upcoming", "upcoming", "upcoming"]);
   // Answered, and the worker has not picked it up yet.
-  expect(states({ status: "needs_human" })).toEqual(["done", "current", "upcoming", "upcoming", "upcoming"]);
-  expect(states({ prd: { ...draft, audited: false } })).toEqual(["done", "done", "current", "upcoming", "upcoming"]);
-  expect(states({ status: "needs_human", ask: "prd_approval", prd: draft })).toEqual(["done", "done", "waiting", "upcoming", "upcoming"]);
-  expect(notes({ approvalPending: true, prd: draft })[2]).toBe("Recording your approval");
+  expect(states({ status: "needs_human" })).toEqual(["done", "done", "current", "upcoming", "upcoming", "upcoming"]);
+  expect(states({ prd: { ...draft, audited: false } })).toEqual(["done", "done", "done", "current", "upcoming", "upcoming"]);
+  expect(states({ status: "needs_human", ask: "prd_approval", prd: draft })).toEqual(["done", "done", "done", "waiting", "upcoming", "upcoming"]);
+  expect(notes({ approvalPending: true, prd: draft })[3]).toBe("Recording your approval");
 
   const reqs = (...status: Progress["requirements"][number]["status"][]) => status.map((s) => ({ status: s, waiting: false }));
   // Approved: the epics are planned before any story is written.
-  expect(states({ prd: approved })).toEqual(["done", "done", "done", "current", "upcoming"]);
-  expect(notes({ prd: approved })[3]).toBe("Planning the epics");
-  expect(states({ prd: approved, approvalPending: true })[3]).toBe("upcoming");
+  expect(states({ prd: approved })).toEqual(["done", "done", "done", "done", "current", "upcoming"]);
+  expect(notes({ prd: approved })[4]).toBe("Planning the epics");
+  expect(states({ prd: approved, approvalPending: true })[4]).toBe("upcoming");
   const writing = { status: "writing" as const, prd: approved, approver: "alice", epics: 1 };
-  expect(states({ ...writing, requirements: reqs("stories_ready", "open") })).toEqual(["done", "done", "done", "current", "upcoming"]);
-  expect(notes({ ...writing, requirements: reqs("stories_ready", "open") })).toEqual(["2026-12-30 14:02 UTC", "Version 2", "By alice", "1 epic · 1 of 2 requirements", ""]);
+  expect(states({ ...writing, requirements: reqs("stories_ready", "open") })).toEqual(["done", "done", "done", "done", "current", "upcoming"]);
+  expect(notes({ ...writing, requirements: reqs("stories_ready", "open") })).toEqual(["2026-12-30 14:02 UTC", "PRD first", "Version 2", "By alice", "1 epic · 1 of 2 requirements", ""]);
   const waiting = { ...writing, requirements: [{ status: "needs_human" as const, waiting: true }, ...reqs("open")] };
-  expect(states(waiting)[3]).toBe("waiting");
-  expect(notes(waiting)[3]).toBe("1 waiting for a person");
+  expect(states(waiting)[4]).toBe("waiting");
+  expect(notes(waiting)[4]).toBe("1 waiting for a person");
 
   const all = reqs("stories_ready", "stories_ready");
-  expect(states({ status: "open", prd: approved, epics: 2, requirements: all })).toEqual(["done", "done", "done", "done", "current"]);
-  expect(notes({ status: "open", prd: approved, epics: 2, requirements: all })[3]).toBe("2 epics · 2 of 2 requirements");
-  expect(states({ status: "published", prd: approved, epics: 2, requirements: all })).toEqual(["done", "done", "done", "done", "done"]);
-  expect(states({ status: "needs_human", ask: "untraced", prd: approved, epics: 1, requirements: reqs("stories_ready", "rejected") })).toEqual(["done", "done", "done", "done", "waiting"]);
+  expect(states({ status: "open", prd: approved, epics: 2, requirements: all })).toEqual(["done", "done", "done", "done", "done", "current"]);
+  expect(notes({ status: "open", prd: approved, epics: 2, requirements: all })[4]).toBe("2 epics · 2 of 2 requirements");
+  expect(states({ status: "published", prd: approved, epics: 2, requirements: all })).toEqual(["done", "done", "done", "done", "done", "done"]);
+  expect(states({ status: "needs_human", ask: "untraced", prd: approved, epics: 1, requirements: reqs("stories_ready", "rejected") })).toEqual(["done", "done", "done", "done", "done", "waiting"]);
 });
 
 it("marks the step a brief was rejected at, and a question of another kind where the brief stands", () => {
-  expect(states({ status: "rejected" })).toEqual(["done", "rejected", "upcoming", "upcoming", "upcoming"]);
-  expect(states({ status: "rejected", prd: draft })).toEqual(["done", "done", "rejected", "upcoming", "upcoming"]);
-  expect(states({ status: "needs_human", ask: "budget", prd: draft })).toEqual(["done", "done", "waiting", "upcoming", "upcoming"]);
+  expect(states({ status: "rejected" })).toEqual(["done", "done", "rejected", "upcoming", "upcoming", "upcoming"]);
+  expect(states({ status: "rejected", prd: draft })).toEqual(["done", "done", "done", "rejected", "upcoming", "upcoming"]);
+  expect(states({ status: "needs_human", ask: "budget", prd: draft })).toEqual(["done", "done", "done", "waiting", "upcoming", "upcoming"]);
 });
 
-it("a brief without a PRD has three steps, and waits where its one request waits", () => {
-  const epic = (p: Partial<Progress>) => briefSteps({ ...base, path: "epic", ...p }).map((s) => [s.label, s.state, s.note]);
+it("a brief without a PRD has four steps, and waits where its one request waits", () => {
+  const epic = (p: Partial<Progress>) => briefSteps({ ...base, path: "epic", ...p }).filter((s) => s.label !== "Path chosen").map((s) => [s.label, s.state, s.note]);
   const one = (status: Progress["requirements"][number]["status"], waiting = false) => ({ epics: 1, requirements: [{ status, waiting }] });
   const sent = ["Brief submitted", "done", "2026-12-30 14:02 UTC"];
+  expect(briefSteps({ ...base, path: "epic" })).toHaveLength(4);
   expect(epic({})).toEqual([sent, ["Stories written", "current", "Naming the epic"], ["Published", "upcoming", ""]]);
   expect(epic({ status: "writing", ...one("open") })[1]).toEqual(["Stories written", "current", "Agents are writing"]);
   // Triage found the brief too vague: the question is about its request, and the brief waits with it.

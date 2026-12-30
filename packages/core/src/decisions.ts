@@ -2,7 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./db/client.js";
-import { decisionRequests, prds, requests, requirements, storyDrafts, users, workflowRuns, type DecisionRequest, type User } from "./db/schema.js";
+import { BRIEF_PATHS, decisionRequests, prds, requests, requirements, storyDrafts, users, workflowRuns, type DecisionRequest, type User } from "./db/schema.js";
 import { prdGate } from "./gates/prd.js";
 import { findSecrets, REDACTED } from "./gates/secrets.js";
 import { storyGate } from "./gates/story.js";
@@ -21,6 +21,7 @@ const text = z.string().trim().min(1);
  * What a person decided. "proceed" replaces the plan: these features, with any stories given used as written.
  * "answer" replies to the Intake Analyst's questions, in their order; an empty answer means "I do not know".
  * "approve_prd" approves exactly the PRD it carries, which may be the agents' draft or the person's edit of it.
+ * "choose_path" says whether a brief gets a PRD first or is one epic, whatever the agent suggested.
  */
 export const DecisionPayloadSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reject"), note: z.string().trim().max(2000).default("") }),
@@ -32,6 +33,7 @@ export const DecisionPayloadSchema = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("answer"), answers: z.array(z.string().trim().max(2000)).min(1).max(MAX_QUESTIONS) }),
   z.object({ action: z.literal("approve_prd"), prd: PrdSchema }),
+  z.object({ action: z.literal("choose_path"), path: z.enum(BRIEF_PATHS) }),
 ]);
 export type DecisionPayload = z.infer<typeof DecisionPayloadSchema>;
 
@@ -47,7 +49,7 @@ export function decisionProblems(ask: Pick<DecisionRequest, "type" | "options" |
   if (p.action === "continue" && !ask.options.some((o) => o.key === "continue")) return ["Continuing would stop at the same question. Rewrite the request instead, or reject it."];
   // Each question lists the answers it can take: a PRD cannot be approved in reply to anything but a PRD.
   if (!ask.options.some((o) => o.key === p.action)) return ["That answer does not fit this question. Reload the page and try again."];
-  if (p.action === "reject" || p.action === "continue") return [];
+  if (p.action === "reject" || p.action === "continue" || p.action === "choose_path") return [];
   const problems: string[] = [];
   const texts =
     p.action === "proceed"
@@ -187,6 +189,14 @@ export async function applyDecision(db: Db, requestId: string, key: string | und
       await tx.insert(requirements).values(p.prd.requirements.map((r, position) => ({ prdId: approved!.id, ref: r.id, position, text: r.text })));
       // A fresh run plans the epics and then starts the stories. The brief stays open for it.
       await tx.insert(workflowRuns).values({ requestId, workflow: old.workflow, stage: "epics", status: "queued", checkpoint: { decisionId: ask.id, decidedBy } });
+      await tx.update(decisionRequests).set({ consumedAt: now }).where(eq(decisionRequests.id, ask.id));
+      return "applied";
+    }
+
+    if (p.action === "choose_path") {
+      // The brief's own text is all the chosen path starts from, so the fresh run carries nothing over.
+      await tx.update(requests).set({ path: p.path, updatedAt: now }).where(eq(requests.id, requestId));
+      await tx.insert(workflowRuns).values({ requestId, workflow: old.workflow, stage: "intake", status: "queued", checkpoint: { decisionId: ask.id, decidedBy } });
       await tx.update(decisionRequests).set({ consumedAt: now }).where(eq(decisionRequests.id, ask.id));
       return "applied";
     }

@@ -6,6 +6,7 @@ import { Icon } from "../ui/icons";
 import { Live } from "../ui/live";
 import { Empty, PageHeader, when } from "../ui/parts";
 import { RequestStatus } from "../ui/status";
+import { PATHS } from "./paths";
 
 export const dynamic = "force-dynamic";
 
@@ -19,16 +20,16 @@ export default async function BriefsPage() {
     <div className="page">
       <PageHeader
         title="Briefs"
-        desc="A brief is a rough description of what you need. It becomes a PRD that you approve before any story is written."
+        desc="A brief is a rough description of what you need. A large one becomes a PRD that you approve before any story is written; a small one becomes one epic and its stories."
         actions={<><Live interval={30_000} active={moving} renderedAt={Date.now()} /><SubmitLink /></>}
       />
       {briefs.length === 0 ? (
-        <Empty icon="briefs" title="No briefs yet." actions={<SubmitLink />}>A brief becomes a PRD that you approve before any story is written.</Empty>
+        <Empty icon="briefs" title="No briefs yet." actions={<SubmitLink />}>A brief becomes stories, by way of a PRD that you approve when it is large.</Empty>
       ) : (
         <div className="table-wrap">
           <table className="table">
             <thead>
-              <tr><th scope="col">Brief</th><th scope="col">Status</th><th scope="col">Submitted (UTC)</th></tr>
+              <tr><th scope="col">Brief</th><th scope="col">Path</th><th scope="col">Status</th><th scope="col">Submitted (UTC)</th></tr>
             </thead>
             <tbody>
               {briefs.map(({ request, title }) => (
@@ -37,6 +38,7 @@ export default async function BriefsPage() {
                     <Link className="cell-primary" href={`/briefs/${request.id}`}>{title ?? `${request.body.slice(0, 110)}${request.body.length > 110 ? "…" : ""}`}</Link>
                     {request.repo && <span className="cell-sub">{request.repo}</span>}
                   </td>
+                  <td>{request.path ? PATHS[request.path].name : <span className="cell-empty">Not chosen yet</span>}</td>
                   <td><RequestStatus status={request.status} /></td>
                   <td className="cell-time">{when(request.createdAt)}</td>
                 </tr>

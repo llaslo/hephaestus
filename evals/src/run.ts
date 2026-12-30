@@ -1,5 +1,5 @@
 /**
- * Run agent evals. Costs money: about $1 for all six suites, nearly all of it for the Sonnet judge.
+ * Run agent evals. Costs money: about $1 for all seven suites, nearly all of it for the Sonnet judge.
  *   pnpm eval                          all suites, on each agent's production model
  *   pnpm eval triage --tier haiku      one suite on another tier
  *   pnpm eval triage --filter "^09"    only cases whose description matches

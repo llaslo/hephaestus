@@ -2,8 +2,9 @@
  * Submit a request for the worker to turn into stories, or a brief to turn into a PRD, or see how one is doing.
  *   pnpm request "Customers should be able to cancel an order before it ships."
  *   pnpm request --file request.txt --repo owner/name
- *   pnpm request --brief --file brief.txt
- *   pnpm request --brief --epic "Let customers cancel an order before it ships."   (a small brief: one epic, no PRD)
+ *   pnpm request --brief --file brief.txt                  (an agent suggests the path, and a person confirms it)
+ *   pnpm request --brief --prd --file brief.txt            (pick the path yourself: a PRD first)
+ *   pnpm request --brief --epic "Let customers cancel an order before it ships."   (or one epic, with no PRD)
  *   pnpm request --show <id>
  */
 import { readFile } from "node:fs/promises";
@@ -18,7 +19,7 @@ loadEnv({ path: join(dirname(fileURLToPath(import.meta.url)), "../../../.env.loc
 const { values, positionals } = parseArgs({
   args: process.argv.slice(2).filter((a) => a !== "--"),
   allowPositionals: true,
-  options: { file: { type: "string" }, repo: { type: "string" }, show: { type: "string" }, brief: { type: "boolean" }, epic: { type: "boolean" } },
+  options: { file: { type: "string" }, repo: { type: "string" }, show: { type: "string" }, brief: { type: "boolean" }, epic: { type: "boolean" }, prd: { type: "boolean" } },
 });
 const config = loadConfig();
 const db = createDb(config.DATABASE_URL);
@@ -34,7 +35,8 @@ try {
 
 async function submit() {
   if (Boolean(values.file) === Boolean(positionals.length)) throw new Error('give the request as "text" or with --file, not both');
-  if (values.epic && !values.brief) throw new Error("--epic goes with --brief: it makes the brief one epic, with no PRD");
+  if ((values.epic || values.prd) && !values.brief) throw new Error("--epic and --prd go with --brief: they pick the brief's path");
+  if (values.epic && values.prd) throw new Error("give --epic or --prd, not both");
   if (values.repo && !config.HEPH_REPOS.includes(values.repo)) throw new Error(`${values.repo} is not in HEPH_REPOS`);
   // A brief's stories are published, so it must say where. With one repository configured there is no choice to make.
   const repo = values.repo ?? (values.brief && config.HEPH_REPOS.length === 1 ? config.HEPH_REPOS[0] : undefined);
@@ -42,10 +44,11 @@ async function submit() {
   const text = values.file ? await readFile(resolve(process.env.INIT_CWD ?? ".", values.file), "utf8") : positionals.join(" ");
   const { request, removed } = await submitRequest(
     db,
-    { text, source: "cli", repo, workflow: values.brief ? "intake" : "refine", path: values.epic ? "epic" : undefined },
+    { text, source: "cli", repo, workflow: values.brief ? "intake" : "refine", path: values.epic ? "epic" : values.prd ? "prd" : undefined },
     config.HEPH_FINGERPRINT_KEY,
   );
   console.log(`Submitted ${request.id}`);
+  if (values.brief && !request.path) console.log("An agent will suggest a path (a PRD first, or one epic), and then it waits for a person to confirm it.");
   if (removed) console.log(`Removed ${removed} credential(s) or email address(es) before saving.`);
   console.log(`See progress: pnpm request --show ${request.id}`);
 }
@@ -85,6 +88,8 @@ async function show(db: Db, id: string) {
     .limit(1);
   if (!ask) return;
   console.log(`\nNeeds a person (${ask.type}): ${ask.question}`);
+  const { suggested, reason } = ask.context as { suggested?: string; reason?: string };
+  if (suggested) console.log(`Suggested: ${suggested === "epic" ? "one epic, with no PRD" : "a PRD first"}. ${reason ?? ""}`);
   console.log(`Answer it at ${process.env.HEPH_PUBLIC_URL ?? "http://127.0.0.1:3000"}/decisions/${ask.id}`);
   for (const f of (ask.context as { lastFindings?: string[] }).lastFindings ?? []) console.log(`  - ${f}`);
 }

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { decide, DecisionError, RequestError, signOut, submitRequest } from "@hephaestus/core";
 import { db } from "../lib/db";
+import { isPath } from "./briefs/paths";
 import { webEnv } from "../lib/env";
 import { requireUser, sessionCookie } from "../lib/session";
 
@@ -49,16 +50,21 @@ export interface SubmitBriefState {
   text?: string;
 }
 
-/** Store a brief for the worker to turn into a PRD. Credentials and email addresses are removed before it is saved. */
+/**
+ * Store a brief for the worker. The person may pick its path; if they leave that to an agent, the brief
+ * stops once for them to confirm the agent's suggestion. Credentials and email addresses are removed before it is saved.
+ */
 export async function submitBriefAction(_prev: SubmitBriefState, form: FormData): Promise<SubmitBriefState> {
   const user = await requireUser();
   const env = webEnv();
   const text = String(form.get("brief") ?? "");
   const repo = String(form.get("repo") ?? "");
+  const path = String(form.get("path") ?? "");
   if (!env.repos.includes(repo)) return { error: "Choose a repository that Hephaestus watches.", text };
+  if (path !== "" && !isPath(path)) return { error: "Choose a path, or let an agent suggest one.", text };
   let saved: Awaited<ReturnType<typeof submitRequest>>;
   try {
-    saved = await submitRequest(db, { text, source: "web", repo, workflow: "intake", userId: user.id }, env.fingerprintKey);
+    saved = await submitRequest(db, { text, source: "web", repo, workflow: "intake", path: path || undefined, userId: user.id }, env.fingerprintKey);
   } catch (err) {
     if (err instanceof RequestError) return { error: `${err.message.replace(/^the request/, "The brief")}.`, text };
     throw err;

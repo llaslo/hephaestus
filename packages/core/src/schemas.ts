@@ -4,7 +4,7 @@ import { TIERS } from "./models.js";
 import { RUNTIMES } from "./placement.js";
 
 /** What a persona returns. How each one is written and checked is in outputs.ts. */
-export const OUTPUT_NAMES = ["change_proposal", "triage", "story", "story_review", "intake", "prd_audit", "epics"] as const;
+export const OUTPUT_NAMES = ["change_proposal", "triage", "story", "story_review", "intake", "prd_audit", "epics", "sizing"] as const;
 export type OutputName = (typeof OUTPUT_NAMES)[number];
 
 const PersonaFields = z.strictObject({
@@ -142,6 +142,13 @@ export const EpicPlanSchema = z.object({
     .max(30),
 });
 export type EpicPlan = z.infer<typeof EpicPlanSchema>;
+
+/**
+ * A suggestion for which path a brief should take: a PRD first, or straight to one epic and its stories.
+ * A person confirms or switches it, so the reason is written for them.
+ */
+export const SizingSchema = z.object({ path: z.enum(["prd", "epic"]), reason: text.max(500) });
+export type Sizing = z.infer<typeof SizingSchema>;
 
 /**
  * Agents return their structured result as the LAST ```json fenced block in their final message.

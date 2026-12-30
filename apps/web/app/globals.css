@@ -573,6 +573,23 @@ a.badge:hover { filter: brightness(0.97); text-decoration: underline; }
 /* A row of choices with a line of explanation, for answers that need no typing. */
 .choice-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 
+/* A choice between a few paths: cards side by side, each saying what happens next. As buttons, or as radio buttons in a form. */
+.option-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--space-3); max-width: 46rem; margin: 0; padding: 0; border: 0; min-width: 0; }
+.option-card { display: grid; grid-template-rows: auto; align-content: start; gap: var(--space-2); min-width: 0; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.option-card.is-suggested { border-color: var(--accent-border); box-shadow: 0 0 0 1px var(--accent-border); }
+.option-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 1.375rem; }
+.option-card-title { font-size: var(--text-base); font-weight: 600; }
+.option-card-desc { font-size: var(--text-sm); color: var(--text-2); }
+.option-card .btn { justify-self: start; align-self: end; margin-top: var(--space-2); }
+.option-grid > .option-card:has(.btn) { grid-template-rows: auto auto 1fr auto; }
+.option-grid > .option-card:has(.btn) > .option-card-desc:last-of-type { align-self: start; }
+label.option-card { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-3); cursor: pointer; transition: border-color var(--dur-fast) var(--ease); }
+label.option-card > input { margin-top: 0.25rem; accent-color: var(--accent); }
+label.option-card > :not(input) { grid-column: 2; }
+label.option-card:hover { border-color: var(--text-2); }
+label.option-card:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+label.option-card:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+
 /* Rejecting: set apart from the main form, never beside the primary button. */
 .danger-zone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); max-width: 46rem; margin-top: var(--space-10); padding: var(--space-4); border: 1px solid var(--danger-border); border-radius: var(--radius-lg); }
 .danger-zone-text { flex: 1; min-width: 14rem; }

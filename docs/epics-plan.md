@@ -1,6 +1,6 @@
 # Epics plan
 
-Status: planned on 2026-12-30. PRs 1, 2 and 3 are done; PR 4 is next. Written to be picked up cold.
+Status: planned on 2026-12-30. PRs 1 to 4 are done; PR 5 is next. Written to be picked up cold.
 
 ## Goal
 
@@ -25,12 +25,12 @@ After this work:
 
 Confirm these with the owner before the PR that needs each one. None blocks PR 1.
 
-The owner confirmed 1, 2 and 3 as recommended on 2026-12-30. 4 and 5 are still open.
+The owner confirmed 1, 2 and 3 as recommended on 2026-12-30, and decided 4 the other way the same day: a person can pick the path and skip the suggestion. 5 is still open.
 
 1. **Does a person approve the grouping into epics (PRD path)?** Recommend no. The PRD is already approved, the grouping only changes how issues are organised, and a code gate checks it. Show the epics on the brief's page. Needed for PR 2.
 2. **Is each requirement in exactly one epic?** Recommend yes. It keeps traceability simple: a story has one requirement, a requirement has one epic. Needed for PR 2.
 3. **What does approving an epic issue on GitHub mean?** Recommend nothing: an epic is never built. It carries a `factory:epic` label, and the build workflow skips any issue with that label even if someone adds the approved label. People approve stories one at a time, as today. Needed for PR 2.
-4. **Can the person pick the path on the form and skip the suggestion?** Recommend not now. E1 says the agent suggests. Revisit if the extra stop is annoying. Needed for PR 4.
+4. **Can the person pick the path on the form and skip the suggestion?** Recommended not now; the owner decided yes. As built in PR 4: the form offers "Suggest one for me" (the default), "PRD first" and "One epic", and the command line takes `--prd` or `--epic`. A brief stops for the path only when none was picked.
 5. **Requests from the command line (`pnpm request "..."`)** are unchanged: no epic, not published. `pnpm request --brief` follows the new flow. Confirm.
 
 ## How it works

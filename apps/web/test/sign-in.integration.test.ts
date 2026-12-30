@@ -134,10 +134,11 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-in (integration)", async () => 
   it("a brief needs a session, is refused politely when it cannot be used, and is saved without its credentials", async () => {
     vi.stubEnv("HEPH_REPOS", "acme/shop");
     vi.stubEnv("HEPH_FINGERPRINT_KEY", "f".repeat(32));
-    const brief = (text: string, repo = "acme/shop") => {
+    const brief = (text: string, repo = "acme/shop", path = "") => {
       const form = new FormData();
       form.set("brief", text);
       form.set("repo", repo);
+      form.set("path", path);
       return actions.submitBriefAction({}, form);
     };
     await expect(brief("Leads need to reprint labels.")).rejects.toThrow("redirect /login");
@@ -151,11 +152,17 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-in (integration)", async () => 
     const { briefView } = await import("@hephaestus/core");
     const view = await briefView(db, id!);
     const user = await sessionUser(db, jar.get(sessionCookie()), allowList(`${ALICE}`));
-    expect(view!.request).toMatchObject({ workflow: "intake", source: "web", repo: "acme/shop", status: "open", submittedByUserId: user!.id });
+    // No path was picked, so an agent will suggest one.
+    expect(view!.request).toMatchObject({ workflow: "intake", source: "web", repo: "acme/shop", status: "open", path: null, submittedByUserId: user!.id });
+    expect(await brief("Reprint labels.", "acme/shop", "both")).toMatchObject({ error: "Choose a path, or let an agent suggest one." });
+    const picked = String(await brief("Change the checkout button to say Place order.", "acme/shop", "epic").catch((err: Error) => err.message));
+    const pickedId = /^redirect \/briefs\/([0-9a-f-]{36})$/.exec(picked)?.[1];
+    expect((await briefView(db, pickedId!))!.request.path).toBe("epic");
     expect(view!.request.body).toBe("Leads need to reprint labels. Test login password: [REDACTED]");
     // Not left open for a worker that happens to be running against this database.
     const { schema, eq } = await import("@hephaestus/core");
     await db.update(schema.requests).set({ status: "rejected" }).where(eq(schema.requests.id, id!));
+    await db.update(schema.requests).set({ status: "rejected" }).where(eq(schema.requests.id, pickedId!));
   });
 
   it.each(["constructor", "nonsense"])("shows an ordinary message for /login?error=%s", async (error) => {

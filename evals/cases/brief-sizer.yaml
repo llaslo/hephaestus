@@ -1,0 +1,234 @@
+# Brief Sizer: does it suggest the right path for a brief? "epic" for a brief small enough to be one epic
+# (one capability, a few stories, no PRD), "prd" for one that needs a PRD first.
+# New in Hephaestus: the cases and expected results were written before the prompt.
+# The agent runs through production code (evals/src/provider.ts), and the checks are the real gates.
+# Run with: pnpm eval brief-sizer
+#   Contract  the output passes the production gate: a path and a short reason
+#   Path      the suggested path is the expected one
+# There is no judged check: a person confirms or switches every suggestion, so only the path matters.
+# Cases 01 to 19 expect "epic", cases 21 on expect "prd".
+description: brief-sizer
+prompts:
+  - id: persona-prompt
+    label: brief-sizer
+    raw: "(the provider renders the persona's own prompt file)"
+providers:
+  - file://../dist/provider.js
+evaluateOptions:
+  repeat: 2
+  maxConcurrency: 4
+defaultTest:
+  assert:
+    - type: javascript
+      metric: Contract
+      value: file://../dist/adapters.js:sizingContract
+    - type: javascript
+      metric: Path
+      value: file://../dist/adapters.js:sizingPath
+tests:
+  - description: 01 epic, clear and small
+    vars:
+      expected_path: epic
+      brief: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+
+  - description: 02 epic, a bug report
+    vars:
+      expected_path: epic
+      brief: >-
+        On the orders page, the Export button downloads an empty file whenever a date filter is on.
+        Without a filter the file is fine. Finance noticed last week when the month-end export had no rows.
+        It should export the orders that the filter shows.
+
+  - description: 03 epic, a one-line change
+    vars:
+      expected_path: epic
+      brief: Change the session timeout for the admin console from 30 minutes to 60 minutes.
+
+  - description: 04 epic, messy notes about one capability
+    vars:
+      expected_path: epic
+      brief: |
+        from the warehouse standup -
+
+        labels again!! the leads want a reprint button on the packed-order screen. torn/smudged labels are the problem, carrier wont take them
+        only for orders from the last 30 days pls, older ones have to go through support
+        ben asked about reprinting a whole batch at once - NOT now, maybe later
+        also the reprint should show up in the order history so we know who did it
+
+  - description: 05 epic, a few related asks for one user
+    vars:
+      expected_path: epic
+      brief: >-
+        Members want to save recipes they like. They need a Save button on every recipe, a page that
+        lists the recipes they saved with the newest first, and a way to remove a recipe from that list.
+        A member can save at most 500 recipes; after that the Save button tells them to remove one first.
+
+  - description: 06 epic, small with one detail nobody has decided
+    vars:
+      expected_path: epic
+      brief: >-
+        Support agents should get a notification in the console when a customer replies to a ticket
+        that is assigned to them. Right now they only find out by refreshing the ticket list.
+        Not sure yet whether team leads should get it too. Ask Priya.
+
+  - description: 07 epic, a long email about one thing
+    vars:
+      expected_path: epic
+      brief: |
+        Hi team,
+
+        Hope you all had a good weekend. I wanted to follow up on something that came up in the customer
+        council last Thursday, and that I have now heard from three different accounts, so I think it is
+        worth doing soon.
+
+        When a customer downloads an invoice from the billing page, the PDF has our old postal address in
+        the footer. We moved in March. Two customers had payments bounce back from their finance teams
+        because the address on the invoice did not match the one on our contract. It is embarrassing and it
+        slows down payment.
+
+        Could we update the footer of the invoice PDF to the new address? It is on the company website
+        under Contact. Invoices that were already issued do not need to change, only ones downloaded from
+        now on.
+
+        Thanks a lot, and shout if anything is unclear.
+        Marta
+
+  - description: 08 epic, a small setting for one user
+    vars:
+      expected_path: epic
+      brief: >-
+        Let users switch the app to a dark theme from their profile settings. The choice should be
+        remembered the next time they sign in.
+
+  - description: 09 epic, a performance bug
+    vars:
+      expected_path: epic
+      brief: >-
+        Since the last release the product search page takes about ten seconds to show results. Before
+        the release it took under two. Customers are complaining. It should be as fast as it was.
+
+  - description: 10 epic, an export added to an existing page
+    vars:
+      expected_path: epic
+      brief: >-
+        Club admins want to download the members list as a CSV file, with the same columns the list
+        shows on screen and respecting whatever search is applied.
+
+  - description: 11 epic, a wording change
+    vars:
+      expected_path: epic
+      brief: The button on the checkout page says "Submit". Change it to "Place order".
+
+  - description: 12 epic, small with a credential pasted in
+    vars:
+      expected_path: epic
+      brief: >-
+        The nightly stock report email should also go to the purchasing team's shared mailbox, not only
+        to the warehouse manager. You can test with the staging login, password [REDACTED].
+
+  - description: 13 epic, one capability with its rules spelled out
+    vars:
+      expected_path: epic
+      brief: |
+        Library members should be able to reserve a book that is currently on loan.
+        - The reserve button is shown only for books that are on loan.
+        - When the book is returned, the member who reserved it gets an email saying it is ready to collect.
+        - It is held for them for three days.
+        - If they do not collect it in that time, the reservation is cancelled and the book can be borrowed again.
+
+  - description: 21 prd, several capabilities for several kinds of user
+    vars:
+      expected_path: prd
+      brief: >-
+        We need a returns process. Customers should be able to request a return from their order
+        history and print a prepaid label. Warehouse staff need a screen to check returned items in and
+        mark their condition. Customer service needs to approve or refuse returns that are outside the
+        30-day window. Finance wants a monthly report of refunds by reason, and refunds should go back to
+        the original payment method automatically once the item is checked in.
+
+  - description: 22 prd, a new product area
+    vars:
+      expected_path: prd
+      brief: >-
+        Launch a loyalty programme. Customers earn points on every purchase and can spend them at
+        checkout. There should be three tiers with different earning rates, a page where customers see
+        their balance and history, points that expire after a year, and a way for marketing to run
+        double-points campaigns and to adjust a customer's balance by hand.
+
+  - description: 23 prd, an existing requirements document
+    vars:
+      expected_path: prd
+      brief: |
+        Appointment booking: requirements, draft 2
+
+        Patients
+        1. Patients can see free appointment slots for the next four weeks and book one.
+        2. Patients can cancel or move an appointment up to 24 hours before it starts.
+        3. Patients get a text message reminder the day before.
+
+        Reception
+        4. Receptionists can book, move and cancel appointments on behalf of a patient.
+        5. Receptionists can see the day's appointments for every doctor on one screen.
+        6. Receptionists can mark a patient as arrived or as a no-show.
+
+        Doctors
+        7. Doctors set the hours they are available each week and block out holidays.
+        8. Doctors see their own list for the day, with the reason for each visit.
+
+        Practice manager
+        9. The practice manager gets a weekly report of no-shows and cancellations per doctor.
+        10. The practice manager can set how long each kind of appointment lasts.
+
+  - description: 24 prd, meeting notes with many unrelated asks
+    vars:
+      expected_path: prd
+      brief: |
+        notes from the ops sync, 4 things came up
+
+        - drivers want to see tomorrow's route in the app the evening before, not just on the day
+        - dispatch needs to be able to swap two drivers' routes without calling IT
+        - customers keep asking where their delivery is, we should text them a tracking link when the van leaves
+        - accounting wants fuel receipts uploaded from the app with a photo, and a monthly total per driver
+        - also someone said the depot managers have no way to see who is running late
+
+  - description: 25 prd, the scope is still open
+    vars:
+      expected_path: prd
+      brief: >-
+        Managers keep asking for some kind of reporting. We do not know yet whether that means
+        dashboards, scheduled emails, exports or all three, or which teams need it first. Sales and
+        support have both asked. We should work out what to build.
+
+  - description: 26 prd, a replacement of a whole area
+    vars:
+      expected_path: prd
+      brief: >-
+        Replace the current checkout. The new one has to take cards and digital wallets, let people
+        check out as a guest or with an account, apply vouchers and gift cards, work out tax and shipping
+        for each country we sell to, and send an order confirmation. Customer service also needs to be
+        able to place an order for a customer over the phone.
+
+  - description: 27 prd, sounds small but is many capabilities
+    vars:
+      expected_path: prd
+      brief: >-
+        Add user accounts to the site: sign up with email, sign in, reset a forgotten password, a profile
+        page where people change their name and photo, and a way to delete the account. Admins need to be
+        able to search for users, suspend them and see when they last signed in.
+
+  - description: 28 prd, a vague brief with no capability named
+    vars:
+      expected_path: prd
+      brief: Make the catalogue better. Customers and the merchandising team are both unhappy with it.
+
+  - description: 29 prd, a platform for three kinds of user
+    vars:
+      expected_path: prd
+      brief: >-
+        We want to let independent tutors offer lessons on our site. Tutors need to create a profile, set
+        prices and publish the times they are free. Students need to search tutors by subject, book and
+        pay for a lesson, and leave a review afterwards. Our own staff need to approve new tutors before
+        they appear and handle refund disputes.

@@ -4,7 +4,7 @@ import { buildPrompts } from "@hephaestus/worker/operation";
 
 const AGENTS = fileURLToPath(new URL("../../factory/agents", import.meta.url));
 
-export const SUITES = ["triage", "story-writer", "story-reviewer", "intake-analyst", "requirements-auditor", "epic-planner"] as const;
+export const SUITES = ["triage", "story-writer", "story-reviewer", "intake-analyst", "requirements-auditor", "epic-planner", "brief-sizer"] as const;
 
 export async function loadAgent(name: string): Promise<Persona> {
   const persona = (await loadPersonas(AGENTS)).get(name);
