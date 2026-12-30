@@ -27,6 +27,9 @@ const prd = (title = "Reprint labels", extra: Partial<Prd> = {}): Prd => ({
   ...extra,
 });
 const draft = (title?: string, extra?: Partial<Prd>) => JSON.stringify({ action: "draft", prd: prd(title, extra) });
+/** One epic that covers these requirements. */
+const plan = (...requirements: string[]) => JSON.stringify({ epics: [{ title: "Reprinting labels", summary: "Leads reprint labels.", requirements }] });
+const PLAN = plan("R1", "R2");
 const ASK = JSON.stringify({ action: "ask", questions: ["Which orders?", "Who may reprint?"] });
 const APPROVE = JSON.stringify({ verdict: "approve", findings: [] });
 const REVISE = JSON.stringify({ verdict: "revise", findings: [{ type: "invention", detail: "R2 is not in the brief" }] });
@@ -36,7 +39,7 @@ type Step = string | "HANG";
 describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
   const db = createDb(url!);
   const all = await loadTestPersonas();
-  const personas = { analyst: all.get("intake-analyst"), auditor: all.get("requirements-auditor") } as IntakeDeps["personas"];
+  const personas = { analyst: all.get("intake-analyst"), auditor: all.get("requirements-auditor"), planner: all.get("epic-planner") } as IntakeDeps["personas"];
   let githubId = Math.floor(Math.random() * 1e9);
   const ALICE = githubId++;
   const allowed = allowList(`${ALICE}:alice`);
@@ -50,7 +53,7 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     let release = (_: string) => {};
     const deps: IntakeDeps = {
       db, personas,
-      issues: { proposeIssue: async () => { throw new Error("nothing is published before the stories exist"); } },
+      issues: { proposeIssue: async () => { throw new Error("nothing is published before the stories exist"); }, addSubIssue: async () => { throw new Error("nothing is published before the stories exist"); } },
       policy: { defaultRuntime: "messages", byPersona: {}, byRepo: {}, pinnedRepos: [] },
       config: { HEPH_DAILY_BUDGET_USD: 1e6, HEPH_RUN_BUDGET_USD: 100, HEPH_MAX_LOCAL_WAIT_SECONDS: 0, HEPH_FINGERPRINT_KEY: FP, HEPH_APPROVAL_KEY: KEY, HEPH_ALLOWED_GITHUB_USERS: allowed, ...opts.config } as Config,
       log: () => undefined,
@@ -73,12 +76,15 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     const asks = () => db.select().from(schema.decisionRequests).where(eq(schema.decisionRequests.requestId, id)).orderBy(schema.decisionRequests.createdAt);
     const ask = async () => (await asks()).at(-1)!;
     return {
-      id, calls, deps, ask, asks, hanging, release: (text: string) => release(text),
+      id, calls, steps, deps, ask, asks, hanging, release: (text: string) => release(text),
       go: () => runIntake(deps, id),
       status: async () => (await db.select().from(schema.requests).where(eq(schema.requests.id, id)))[0]!.status,
       prds: () => db.select().from(schema.prds).where(eq(schema.prds.requestId, id)).orderBy(schema.prds.version),
       ops: () => db.select().from(schema.operations).where(eq(schema.operations.storyRef, `request:${id}`)).orderBy(schema.operations.startedAt),
       runs: () => db.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.requestId, id)).orderBy(schema.workflowRuns.startedAt),
+      epics: () =>
+        db.select({ title: schema.epics.title, ref: schema.requirements.ref }).from(schema.epics)
+          .innerJoin(schema.requirements, eq(schema.requirements.epicId, schema.epics.id)).where(eq(schema.epics.requestId, id)).orderBy(schema.epics.position, schema.requirements.position),
       requirements: () =>
         db.select({ ref: schema.requirements.ref, text: schema.requirements.text }).from(schema.requirements)
           .innerJoin(schema.prds, eq(schema.prds.id, schema.requirements.prdId)).where(eq(schema.prds.requestId, id)).orderBy(schema.requirements.position),
@@ -109,7 +115,7 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
   });
 
   it("approve: the PRD as drafted is approved by a named person, once, and its requirements are stored", async () => {
-    const t = await setup([draft(), APPROVE]);
+    const t = await setup([draft(), APPROVE, PLAN]);
     await t.go();
     const { user } = await person();
     await t.answer({ action: "approve_prd", prd: prd() }, user);
@@ -124,10 +130,52 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     await expect(t.answer({ action: "approve_prd", prd: prd("Again") })).rejects.toThrow("already been answered");
     expect(await applyDecision(db, t.id, KEY, allowed)).toBe("none");
     await Promise.all([t.go(), t.go()]);
-    expect(t.calls).toHaveLength(2);
-    expect((await t.runs()).map((r) => r.status)).toEqual(["blocked"]);
-    expect(await briefView(db, t.id)).toMatchObject({ prd: { version: 1 }, approver: { login: "alice" }, ask: null, costUsd: 0.014, requirements: [{ requirement: { ref: "R1" } }, { requirement: { ref: "R2" } }] });
+    expect(t.calls).toHaveLength(3);
+    expect((await t.runs()).map((r) => [r.status, r.stage])).toEqual([["blocked", "audit"], ["succeeded", "writing"]]);
+    expect(await briefView(db, t.id)).toMatchObject({ prd: { version: 1 }, approver: { login: "alice" }, ask: null, costUsd: 0.021, requirements: [{ requirement: { ref: "R1" } }, { requirement: { ref: "R2" } }] });
     expect((await briefList(db)).find((b) => b.request.id === t.id)).toMatchObject({ title: "Reprint labels", request: { status: "writing" } });
+  });
+
+  it("an approved PRD's requirements are grouped into epics, and each gets a request once the plan holds up", async () => {
+    const leftOut = plan("R1");
+    const unknown = JSON.stringify({ epics: [{ title: "A", summary: "s", requirements: ["R1", "R2", "R3"] }] });
+    const two = JSON.stringify({ epics: [{ title: "History", summary: "Who reprinted.", requirements: ["R2"] }, { title: "Reprinting", summary: "Reprint a label.", requirements: ["R1"] }] });
+    const t = await setup([draft(), APPROVE, leftOut, unknown, two]);
+    await t.go();
+    await t.answer({ action: "approve_prd", prd: prd() });
+    await t.go();
+    expect(await t.status()).toBe("writing");
+    // The planner reads the approved PRD, and is told what was wrong with each plan the gate refused.
+    const [first, second, third] = t.calls.slice(2);
+    expect(first!.prompt).toContain('"id": "R2"');
+    expect(first!.prompt).not.toContain(BRIEF);
+    expect(second!.prompt).toContain("- R2 is in no epic: put each requirement in exactly one epic");
+    expect(third!.prompt).toContain("- epic 1 lists R3, which the PRD does not have");
+    expect((await t.ops()).slice(2).map((o) => [o.step, o.persona, o.status, o.gate])).toEqual([
+      ["epics", "epic-planner", "failed_gate", "G1-epics"], ["epics", "epic-planner", "failed_gate", "G1-epics"], ["epics", "epic-planner", "succeeded", "epics-contract"],
+    ]);
+    expect(await t.epics()).toEqual([{ title: "History", ref: "R2" }, { title: "Reprinting", ref: "R1" }]);
+    const children = await db.select({ body: schema.requests.body }).from(schema.requests).where(eq(schema.requests.parentRequestId, t.id));
+    expect(children).toHaveLength(2);
+    await t.go(); // nothing more to do until the stories are written
+    expect(t.calls).toHaveLength(5);
+  });
+
+  it("no requirement gets a request while the epics are not planned", async () => {
+    const t = await setup([draft(), APPROVE, "not json", "not json", "not json", "not json", "not json", "not json", "not json", "not json"]);
+    await t.go();
+    await t.answer({ action: "approve_prd", prd: prd() });
+    await t.go();
+    expect(await t.ask()).toMatchObject({ type: "escalation_cap", status: "open" });
+    expect(await t.epics()).toEqual([]);
+    expect(await db.select().from(schema.requests).where(eq(schema.requests.parentRequestId, t.id))).toEqual([]);
+    // A person lets it try again, and it carries on from the approved PRD.
+    await t.answer({ action: "continue" });
+    t.steps.length = t.calls.length;
+    t.steps.push(PLAN);
+    await t.go();
+    expect(await t.status()).toBe("writing");
+    expect(await t.epics()).toEqual([{ title: "Reprinting labels", ref: "R1" }, { title: "Reprinting labels", ref: "R2" }]);
   });
 
   it("approve with edits: the person's version is a new one, and it is what gets approved", async () => {
@@ -136,13 +184,14 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     const { user } = await person();
     const edited = prd("Reprint labels", { requirements: [{ id: "R1", text: "Warehouse leads can reprint a label for an order packed in the last 30 days." }] });
     await t.answer({ action: "approve_prd", prd: edited }, user);
+    t.steps.push(plan("R1"));
     await t.go();
     expect((await t.prds()).map((p) => [p.version, p.writerOperationId !== null, p.approvedByUserId, p.contentSha256])).toEqual([
       [1, true, null, prdHash(prd())],
       [2, false, user.id, prdHash(edited)],
     ]);
     expect(await t.requirements()).toEqual([{ ref: "R1", text: edited.requirements[0]!.text }]);
-    expect(t.calls).toHaveLength(2); // no agent rewrites or re-audits what a person approved
+    expect(t.calls.map((c) => c.persona)).toEqual(["intake-analyst", "requirements-auditor", "epic-planner"]); // no agent rewrites or re-audits what a person approved
   });
 
   it("ask: a brief that cannot become a PRD gets one round of questions, and the answers reach both agents", async () => {
@@ -198,6 +247,7 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     const view = await decisionView(db, (await t.ask()).id);
     expect(view).toMatchObject({ prd: { version: MAX_PRD_DRAFTS }, findings: ["invention: R2 is not in the brief"] });
     await t.answer({ action: "approve_prd", prd: prd("Fixed", { requirements: [prd().requirements[0]!] }) });
+    t.steps.push(plan("R1"));
     await t.go();
     expect(await t.status()).toBe("writing");
     expect((await t.prds()).at(-1)).toMatchObject({ version: MAX_PRD_DRAFTS + 1, content: { title: "Fixed" }, approvedAt: expect.any(Date) });
@@ -249,6 +299,7 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     expect(await t.requirements()).toEqual([]);
     // The question asked again can still be answered.
     await t.answer({ action: "approve_prd", prd: prd() });
+    t.steps.push(PLAN);
     await t.go();
     expect(await t.status()).toBe("writing");
   });

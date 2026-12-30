@@ -34,7 +34,11 @@ function toIssue(i: ApiIssue): Issue {
   };
 }
 
-const isWaiting = (i: Issue) => !i.labels.some((l) => l === LABELS.done || l === LABELS.blocked);
+/**
+ * Is this issue still waiting for the factory? An epic never is: it is a parent for stories, and
+ * nothing is built from it, whatever labels a person adds to it.
+ */
+export const isWaiting = (i: Pick<Issue, "labels">, epicLabel: string): boolean => !i.labels.some((l) => l === LABELS.done || l === LABELS.blocked || l === epicLabel);
 
 /**
  * Everything that writes to GitHub goes through here, with short-lived App installation
@@ -68,23 +72,23 @@ export class GitHubAdapter {
   /**
    * Open issues carrying the approval label that are not finished or blocked. Issues labelled
    * in-progress are included on purpose: the database decides whether a run is really alive, so a
-   * label left behind by a crash cannot strand an issue.
+   * label left behind by a crash cannot strand an issue. An issue with the epic label is left out.
    */
-  async approvedIssues(repoFull: string, approvedLabel: string): Promise<Issue[]> {
+  async approvedIssues(repoFull: string, approvedLabel: string, epicLabel: string): Promise<Issue[]> {
     const { gh, owner, repo } = await this.client(repoFull);
     const { data } = await gh.rest.issues.listForRepo({ owner, repo, state: "open", labels: approvedLabel, per_page: 50 });
     return data
       .filter((i) => !i.pull_request)
       .map(toIssue)
-      .filter(isWaiting);
+      .filter((i) => isWaiting(i, epicLabel));
   }
 
-  /** The issue as it is now, or null if it is closed or no longer waiting for the factory. */
-  async approvedIssue(repoFull: string, number: number, approvedLabel: string): Promise<Issue | null> {
+  /** The issue as it is now, or null if it is closed, is an epic, or is no longer waiting for the factory. */
+  async approvedIssue(repoFull: string, number: number, approvedLabel: string, epicLabel: string): Promise<Issue | null> {
     const { gh, owner, repo } = await this.client(repoFull);
     const { data } = await gh.rest.issues.get({ owner, repo, issue_number: number });
     const issue = toIssue(data);
-    return data.state === "open" && issue.labels.includes(approvedLabel) && isWaiting(issue) ? issue : null;
+    return data.state === "open" && issue.labels.includes(approvedLabel) && isWaiting(issue, epicLabel) ? issue : null;
   }
 
   /** Small, read-only context for Phase 0 prompts: README and the top-level file list. */
@@ -112,11 +116,11 @@ export class GitHubAdapter {
   }
 
   /**
-   * Open an issue that proposes a story, unless one carrying `marker` already exists. The search is
+   * Open an issue that proposes a story or an epic, unless one carrying `marker` already exists. The search is
    * over every issue this App has opened, open or closed and whatever its labels are now, so a retry
    * after a crash, or after a person has approved or closed the issue, never makes a second one.
    */
-  async proposeIssue(repoFull: string, issue: { title: string; body: string; marker: string; label: string }): Promise<{ number: number }> {
+  async proposeIssue(repoFull: string, issue: { title: string; body: string; marker: string; labels: string[] }): Promise<{ number: number }> {
     const { gh, owner, repo } = await this.client(repoFull);
     if (!this.botLogin) {
       const { data: app } = await this.app.octokit.request("GET /app");
@@ -126,8 +130,21 @@ export class GitHubAdapter {
     const mine = await gh.paginate(gh.rest.issues.listForRepo, { owner, repo, state: "all", creator: this.botLogin, per_page: 100 });
     const existing = mine.find((i) => !i.pull_request && (i.body ?? "").includes(issue.marker));
     if (existing) return { number: existing.number };
-    const { data } = await gh.rest.issues.create({ owner, repo, title: issue.title, body: issue.body, labels: [issue.label] });
+    const { data } = await gh.rest.issues.create({ owner, repo, title: issue.title, body: issue.body, labels: issue.labels });
     return { number: data.number };
+  }
+
+  /**
+   * Make issue `child` a sub-issue of issue `parent`, unless it already is one. GitHub's documentation
+   * does not say what adding it twice does, so this looks first. A parent takes at most 100 sub-issues.
+   */
+  async addSubIssue(repoFull: string, parent: number, child: number): Promise<void> {
+    const { gh, owner, repo } = await this.client(repoFull);
+    const attached = await gh.paginate("GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", { owner, repo, issue_number: parent, per_page: 100 });
+    if (attached.some((i) => i.number === child)) return;
+    // The API takes the child's id, not its number.
+    const { data } = await gh.rest.issues.get({ owner, repo, issue_number: child });
+    await gh.request("POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", { owner, repo, issue_number: parent, sub_issue_id: data.id });
   }
 
   async comment(repoFull: string, issue: number, body: string): Promise<void> {

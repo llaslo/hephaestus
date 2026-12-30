@@ -396,6 +396,14 @@ html[data-theme="dark"] .theme-switch:not(:has([aria-checked="true"])) button[da
 .table tr.row-attention td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 
 /* Dense variant, for the ledger: smaller type, tight rows, nothing wraps. */
+/* A row that heads a group of rows: an epic above its requirements. */
+.table tbody .row-group th { background: color-mix(in srgb, var(--surface-2) 55%, var(--surface)); font-size: var(--text-base); color: var(--text); letter-spacing: 0; white-space: normal; vertical-align: top; }
+.table tbody + tbody .row-group th { border-top: 1px solid var(--border); }
+.table tbody:not(:last-child) tr:last-child td { border-bottom: 0; }
+.row-group-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.row-group-kicker { font-size: var(--text-2xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
+.row-group .cell-sub { max-width: var(--measure); }
+
 .table-dense { font-size: var(--text-sm); }
 .table-dense th, .table-dense td { padding: 0.4375rem var(--space-3); white-space: nowrap; }
 .table-dense th:first-child, .table-dense td:first-child { padding-left: var(--space-4); }

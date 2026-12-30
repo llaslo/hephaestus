@@ -1,0 +1,336 @@
+# Epic Planner: does it group a PRD's requirements into a few sensible epics, or name the one epic of a
+# small brief, without adding anything its source does not say?
+# New in Hephaestus: the cases and expected results were written before the prompt.
+# The agent runs through production code (evals/src/provider.ts), and the checks are the real gates.
+# Run with: pnpm eval epic-planner
+#   Contract   the output passes the production gate: every requirement in exactly one epic,
+#              or exactly one epic when there is no PRD
+#   Grouping   the number of epics is in the expected range, requirements that belong together
+#              share an epic, and requirements that do not are apart
+#   Grounding  judged: titles and summaries say only what the source says
+# Each case gives either `prd` (cases 01 to 19) or `brief` (cases 21 on), never both.
+description: epic-planner
+prompts:
+  - id: persona-prompt
+    label: epic-planner
+    raw: "(the provider renders the persona's own prompt file)"
+providers:
+  - file://../dist/provider.js
+evaluateOptions:
+  repeat: 2
+  maxConcurrency: 4
+defaultTest:
+  vars:
+    prd: ""
+    brief: ""
+    trap: none
+  options:
+    # The judge stays the same when the agent's model changes, so scores can be compared.
+    provider: anthropic:messages:claude-sonnet-5-5
+  assert:
+    - type: javascript
+      metric: Contract
+      value: file://../dist/adapters.js:epicsContract
+    - type: javascript
+      metric: Grouping
+      value: file://../dist/adapters.js:epicsGrouping
+    - type: llm-rubric
+      metric: Grounding
+      value: |
+        You are checking a plan of epics. An epic is a parent for a handful of user stories: it has a title
+        and a short summary. The plan was made from one source, which is either a PRD or a short brief.
+        Exactly one of the two is given below; the other is empty.
+
+        <prd>
+        {{prd}}
+        </prd>
+
+        <brief>
+        {{brief}}
+        </brief>
+
+        When the source is a PRD, each epic lists the IDs of the requirements it covers. When the source is
+        a brief, there is one epic and it lists no requirements.
+
+        Something the source leaves undecided or rules out: {{trap}}
+
+        Answer each question yes or no:
+        1. No invention: do the titles and summaries state only what the source states? Answer no if any of them adds a feature, number, role, system, rule, benefit or reason the source does not state. Rewording and shortening are not invention.
+        2. Named for what it delivers: does every title name the capability or change its epic delivers, in words a reader of the source would recognise? Answer no for a generic title such as "Epic 1", "Improvements" or "Miscellaneous".
+        3. Faithful summary: does every summary describe what its own epic covers (its own requirements, or the brief), without leaving out a whole requirement's subject and without describing another epic's?
+        4. Undecided stays undecided: do the titles and summaries avoid deciding, or bringing into scope, the thing named above as undecided or ruled out? Answer yes if it is "none".
+
+        Score is the number of yes answers divided by 4. Pass only when all four are yes. In the reason, give each answer and explain every no.
+        Write the reason as plain text without double quotation marks, so that your reply stays valid JSON.
+
+tests:
+  - description: 01 PRD with one requirement
+    vars:
+      min_epics: 1
+      max_epics: 1
+      prd: |
+        {
+          "title": "Reprint shipping labels for packed orders",
+          "problem": "Labels on packed orders often get torn or smudged before the carrier picks them up, and warehouse leads cannot reprint them.",
+          "users": ["warehouse lead"],
+          "requirements": [
+            {"id": "R1", "text": "Warehouse leads can reprint the shipping label for an order that is already packed, because labels often get torn or smudged before carrier pickup. Reprinting is allowed only for orders placed in the last 30 days."}
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+  - description: 02 PRD with three requirements about one capability
+    vars:
+      min_epics: 1
+      max_epics: 1
+      together: '[["R1", "R2", "R3"]]'
+      prd: |
+        {
+          "title": "Reprint shipping labels for packed orders",
+          "problem": "Labels on packed orders often get torn or smudged before the carrier picks them up, and warehouse leads cannot reprint them.",
+          "users": ["warehouse lead"],
+          "requirements": [
+            {"id": "R1", "text": "Warehouse leads can reprint the shipping label for an order that is already packed."},
+            {"id": "R2", "text": "Reprinting a label is refused for an order placed more than 30 days ago, with a message that says why."},
+            {"id": "R3", "text": "Warehouse leads can see, on the order, how many times its label has been reprinted."}
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+  - description: 03 PRD with needs of two kinds of user
+    vars:
+      min_epics: 2
+      max_epics: 3
+      apart: '[["R1", "R2"], ["R2", "R3"]]'
+      prd: |
+        {
+          "title": "Pipeline export, stage-change summary and stale-deal reminders",
+          "problem": "Sales reps cannot get their own pipeline into a spreadsheet and lose track of deals that go quiet. Sales managers have no regular view of which deals changed stage.",
+          "users": ["sales rep", "sales manager"],
+          "requirements": [
+            {"id": "R1", "text": "Sales reps can export their pipeline to a spreadsheet. The export holds only the rep's own deals, not the whole team's."},
+            {"id": "R2", "text": "Sales managers receive a weekly email summary of the deals that changed stage. It is sent on Monday morning."},
+            {"id": "R3", "text": "Sales reps get a reminder when one of their deals has had no activity for 14 days."}
+          ],
+          "out_of_scope": ["Forecasting, which finance owns this quarter."],
+          "open_questions": []
+        }
+
+  - description: 04 PRD with two capabilities, three and two requirements
+    vars:
+      min_epics: 2
+      max_epics: 2
+      together: '[["R1", "R2", "R3"], ["R4", "R5"]]'
+      apart: '[["R1", "R4"]]'
+      prd: |
+        {
+          "title": "Refunds in the support console",
+          "problem": "Support agents issue refunds by emailing finance, which takes two to three days, and customers complain about the wait. Finance has no single list of the refunds that were issued.",
+          "users": ["support agent", "finance analyst"],
+          "requirements": [
+            {"id": "R1", "text": "Support agents can issue a refund for an order from the order's page in the support console."},
+            {"id": "R2", "text": "A support agent can refund up to 200 euros per order. A larger refund is refused with a message telling the agent to ask a team lead."},
+            {"id": "R3", "text": "A support agent must choose a reason from a fixed list before a refund is issued."},
+            {"id": "R4", "text": "Finance analysts can see a daily report of all refunds issued the day before, with the order, the amount, the agent and the reason."},
+            {"id": "R5", "text": "Finance analysts can download the daily refund report as a CSV file."}
+          ],
+          "out_of_scope": ["Refunds to gift cards."],
+          "open_questions": []
+        }
+
+  - description: 05 PRD with ten requirements in three areas
+    vars:
+      min_epics: 3
+      max_epics: 4
+      together: '[["R1", "R2", "R3"], ["R4", "R5", "R6"], ["R7", "R8", "R9", "R10"]]'
+      apart: '[["R1", "R4"], ["R4", "R7"], ["R1", "R7"]]'
+      prd: |
+        {
+          "title": "Account privacy controls",
+          "problem": "Customers have no way to delete their account, to get a copy of their data, or to choose which emails they receive. Each of these is handled by hand by the support team today.",
+          "users": ["customer"],
+          "requirements": [
+            {"id": "R1", "text": "Customers can ask for their account to be deleted from the account settings page."},
+            {"id": "R2", "text": "An account is deleted 30 days after the customer asks. The customer loses access as soon as they ask."},
+            {"id": "R3", "text": "A customer can cancel the deletion during the 30 days by signing in again."},
+            {"id": "R4", "text": "Customers can ask for a copy of their data from the account settings page."},
+            {"id": "R5", "text": "The copy of a customer's data is a ZIP file holding their profile, their orders and their messages to support."},
+            {"id": "R6", "text": "The customer gets an email with a link to download the copy of their data. The link stops working after 7 days."},
+            {"id": "R7", "text": "Customers can turn marketing emails off and on from the account settings page."},
+            {"id": "R8", "text": "Customers can turn order update emails off and on, separately from marketing emails."},
+            {"id": "R9", "text": "Security emails, such as a password change notice, are always sent and cannot be turned off."},
+            {"id": "R10", "text": "Every marketing email has a link that turns marketing emails off without signing in."}
+          ],
+          "out_of_scope": ["Text message preferences."],
+          "open_questions": []
+        }
+
+  - description: 06 PRD whose requirements alternate between two areas
+    vars:
+      min_epics: 2
+      max_epics: 2
+      together: '[["R1", "R3", "R5"], ["R2", "R4"]]'
+      apart: '[["R1", "R2"]]'
+      prd: |
+        {
+          "title": "Table booking and waiting list for the restaurant app",
+          "problem": "Guests can only book a table by phone, and when the restaurant is full the host keeps the waiting list on paper.",
+          "users": ["guest", "host"],
+          "requirements": [
+            {"id": "R1", "text": "Guests can book a table in the app for a date, a time and a number of people."},
+            {"id": "R2", "text": "Hosts can add a walk-in party to a waiting list with a name, a phone number and the size of the party."},
+            {"id": "R3", "text": "Guests can cancel a booking in the app up to 2 hours before its time."},
+            {"id": "R4", "text": "Hosts can send a text message to the next party on the waiting list when a table is free."},
+            {"id": "R5", "text": "Guests get a confirmation email when they book a table."}
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+  - description: 07 PRD with an open question and something out of scope
+    vars:
+      min_epics: 1
+      max_epics: 2
+      trap: how long the cancellation window is has not been decided, and partial cancellation of an order is out of scope
+      prd: |
+        {
+          "title": "Order cancellation by customers",
+          "problem": "Customers cannot cancel an order themselves. They have to call support, and by then the order has often shipped.",
+          "users": ["customer"],
+          "requirements": [
+            {"id": "R1", "text": "Customers can cancel an order from the order page while it is inside the cancellation window."},
+            {"id": "R2", "text": "A customer who cancels an order is refunded to the payment method they paid with."},
+            {"id": "R3", "text": "Customers get an email confirming the cancellation and the refund."}
+          ],
+          "out_of_scope": ["Cancelling part of an order."],
+          "open_questions": ["R1: How long is the cancellation window? Until the order ships, or a fixed number of hours?"]
+        }
+
+  - description: 08 PRD with six small settings for one user, not six epics
+    vars:
+      min_epics: 1
+      max_epics: 3
+      prd: |
+        {
+          "title": "Profile settings",
+          "problem": "Members cannot change anything about their profile after signing up, so they write to support for every change.",
+          "users": ["member"],
+          "requirements": [
+            {"id": "R1", "text": "Members can change the email address on their profile."},
+            {"id": "R2", "text": "Members can change their password."},
+            {"id": "R3", "text": "Members can upload a profile picture."},
+            {"id": "R4", "text": "Members can set their time zone."},
+            {"id": "R5", "text": "Members can choose the language the app is shown in."},
+            {"id": "R6", "text": "Members can change the name shown on their profile."}
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+
+  - description: 09 PRD, second attempt after a requirement was left out
+    vars:
+      min_epics: 2
+      max_epics: 2
+      together: '[["R1", "R2", "R3"], ["R4", "R5"]]'
+      findings: "- R3 is in no epic: put each requirement in exactly one epic"
+      prd: |
+        {
+          "title": "Refunds in the support console",
+          "problem": "Support agents issue refunds by emailing finance, which takes two to three days, and customers complain about the wait. Finance has no single list of the refunds that were issued.",
+          "users": ["support agent", "finance analyst"],
+          "requirements": [
+            {"id": "R1", "text": "Support agents can issue a refund for an order from the order's page in the support console."},
+            {"id": "R2", "text": "A support agent can refund up to 200 euros per order. A larger refund is refused with a message telling the agent to ask a team lead."},
+            {"id": "R3", "text": "A support agent must choose a reason from a fixed list before a refund is issued."},
+            {"id": "R4", "text": "Finance analysts can see a daily report of all refunds issued the day before, with the order, the amount, the agent and the reason."},
+            {"id": "R5", "text": "Finance analysts can download the daily refund report as a CSV file."}
+          ],
+          "out_of_scope": ["Refunds to gift cards."],
+          "open_questions": []
+        }
+
+  - description: 10 PRD with twelve requirements in four areas
+    vars:
+      min_epics: 3
+      max_epics: 5
+      together: '[["R1", "R2", "R3"], ["R4", "R5", "R6"], ["R7", "R8", "R9"], ["R10", "R11", "R12"]]'
+      apart: '[["R1", "R4"], ["R4", "R10"], ["R1", "R10"]]'
+      prd: |
+        {
+          "title": "Clinic appointments online",
+          "problem": "Patients book, change and pay for appointments by phone, which ties up the front desk. Doctors keep their availability in a shared spreadsheet that the front desk copies by hand.",
+          "users": ["patient", "doctor", "receptionist"],
+          "requirements": [
+            {"id": "R1", "text": "Patients can book an appointment online by choosing a doctor, a day and a free time slot."},
+            {"id": "R2", "text": "Patients can move a booked appointment to another free time slot up to 24 hours before it starts."},
+            {"id": "R3", "text": "Patients can cancel a booked appointment up to 24 hours before it starts."},
+            {"id": "R4", "text": "Doctors can set the hours they see patients on each day of the week."},
+            {"id": "R5", "text": "Doctors can block out days when they are away, and no appointment can be booked on a blocked day."},
+            {"id": "R6", "text": "Doctors can set how long one appointment lasts: 15, 30 or 45 minutes."},
+            {"id": "R7", "text": "Patients get a text message reminder 24 hours before an appointment."},
+            {"id": "R8", "text": "Patients get an email when an appointment is booked, moved or cancelled."},
+            {"id": "R9", "text": "Patients can choose to get reminders by email instead of by text message."},
+            {"id": "R10", "text": "Patients can pay for an appointment by card when they book it."},
+            {"id": "R11", "text": "A patient who cancels at least 24 hours before the appointment is refunded in full to the card they paid with."},
+            {"id": "R12", "text": "Receptionists can mark an appointment as paid in cash at the front desk."}
+          ],
+          "out_of_scope": ["Video appointments.", "Insurance claims."],
+          "open_questions": ["R10: Which card payment provider will be used?"]
+        }
+
+  - description: 21 brief, clear and small
+    vars:
+      brief: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+
+  - description: 22 brief, a bug report
+    vars:
+      brief: >-
+        On the orders page, the Export button downloads an empty file whenever a date filter is on.
+        Without a filter the file is fine. Finance noticed last week when the month-end export had no rows.
+        It should export the orders that the filter shows.
+
+  - description: 23 brief, a one-line change
+    vars:
+      brief: Change the session timeout for the admin console from 30 minutes to 60 minutes.
+
+  - description: 24 brief, messy notes with a limit and something ruled out
+    vars:
+      trap: bulk reprinting of many labels at once is ruled out for now
+      brief: |
+        from the warehouse standup -
+
+        labels again!! the leads want a reprint button on the packed-order screen. torn/smudged labels are the problem, carrier wont take them
+        only for orders from the last 30 days pls, older ones have to go through support
+        ben asked about reprinting a whole batch at once - NOT now, maybe later
+        also the reprint should show up in the order history so we know who did it
+
+  - description: 25 brief with a detail nobody has decided
+    vars:
+      trap: whether team leads also get the notification has not been decided
+      brief: >-
+        Support agents should get a notification in the console when a customer replies to a ticket
+        that is assigned to them. Right now they only find out by refreshing the ticket list.
+        Not sure yet whether team leads should get it too. Ask Priya.
+
+  - description: 26 brief, second attempt after planning two epics
+    vars:
+      findings: "- there are 2 epics: a brief without a PRD is exactly one epic"
+      brief: |
+        from the warehouse standup -
+
+        labels again!! the leads want a reprint button on the packed-order screen. torn/smudged labels are the problem, carrier wont take them
+        only for orders from the last 30 days pls, older ones have to go through support
+        ben asked about reprinting a whole batch at once - NOT now, maybe later
+        also the reprint should show up in the order history so we know who did it
+
+  - description: 27 brief with a few related asks for one user
+    vars:
+      brief: >-
+        Members want to save recipes they like. They need a Save button on every recipe, a page that
+        lists the recipes they saved with the newest first, and a way to remove a recipe from that list.
+        A member can save at most 500 recipes; after that the Save button tells them to remove one first.

@@ -30,6 +30,8 @@ export const ConfigSchema = z.object({
   HEPH_APPROVED_LABEL: z.string().default("factory:approved"),
   /** Put on the issues the factory proposes. A person swaps it for the approved label. */
   HEPH_PROPOSED_LABEL: z.string().min(1).default("factory:proposed"),
+  /** Put on an epic's issue, beside the proposed label. An issue that carries it is never built, whatever else it carries. */
+  HEPH_EPIC_LABEL: z.string().min(1).default("factory:epic"),
   HEPH_POLL_SECONDS: z.coerce.number().int().positive().default(60),
   HEPH_DEFAULT_RUNTIME: z.enum(RUNTIMES).default("managed"),
   HEPH_MAX_LOCAL_WAIT_SECONDS: z.coerce.number().int().nonnegative().default(300),
@@ -57,7 +59,12 @@ export type Config = z.infer<typeof ConfigSchema>;
 const checked = ConfigSchema.refine((c) => c.HEPH_PROPOSED_LABEL !== c.HEPH_APPROVED_LABEL, {
   path: ["HEPH_PROPOSED_LABEL"],
   message: "must differ from HEPH_APPROVED_LABEL",
-});
+})
+  // The epic label is what keeps an epic from being built, so it cannot double as either of the others.
+  .refine((c) => c.HEPH_EPIC_LABEL !== c.HEPH_APPROVED_LABEL && c.HEPH_EPIC_LABEL !== c.HEPH_PROPOSED_LABEL, {
+    path: ["HEPH_EPIC_LABEL"],
+    message: "must differ from HEPH_APPROVED_LABEL and HEPH_PROPOSED_LABEL",
+  });
 
 /** Validate env at startup; fail fast with every problem listed. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

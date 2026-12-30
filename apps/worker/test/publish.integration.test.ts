@@ -1,7 +1,7 @@
-/** From an approved PRD to proposed issues: one story request per requirement, G2, and publishing, against a real PostgreSQL. */
+/** From an approved PRD to proposed issues: epics, one story request per requirement, G2, and publishing, against a real PostgreSQL. */
 import { describe, expect, it } from "vitest";
 import {
-  advanceBriefs, allowList, briefEpics, briefStories, createDb, decide, eq, finishedStories, finishedStory, schema, signIn, storyMarker, submitRequest,
+  advanceBriefs, allowList, briefEpics, briefStories, createDb, decide, epicMarker, eq, finishedStories, finishedStory, schema, signIn, storyMarker, submitRequest,
   type AgentTask, type Config, type DecisionPayload, type Prd,
 } from "@hephaestus/core";
 import { loadTestPersonas } from "./personas.js";
@@ -31,6 +31,11 @@ const ready = (feature: string) => JSON.stringify({ decision: "ready", role: "cu
 const SPLIT = JSON.stringify({ decision: "split", role: "customer", features: ["Cancel from the order page.", "Cancel from the email."], reason: "Two." });
 const VAGUE = JSON.stringify({ decision: "needs-human", human_reason: "vague", reason: "WHY" });
 const APPROVE = JSON.stringify({ verdict: "approve", findings: [] });
+const epic = (title: string, ...requirements: string[]) => ({ title, summary: `About ${title.toLowerCase()}.`, requirements });
+/** One epic for both requirements, unless a test plans otherwise. */
+const ONE_EPIC = [epic("Cancelling orders", "R1", "R2")];
+const PROPOSED = ["factory:proposed"];
+const EPIC = ["factory:proposed", "factory:epic"];
 
 describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () => {
   const db = createDb(url!);
@@ -39,18 +44,29 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
   const allowed = allowList(`${githubId}:alice`);
   const person = () => signIn(db, { id: githubId, login: "alice" }, allowed);
 
-  /** A brief whose PRD a person has approved. `agents` are the replies each requirement's request will get, in order. */
-  async function setup(opts: { text?: string } = {}) {
+  /** A brief whose PRD a person has approved and whose epics are planned. */
+  async function setup(opts: { text?: string; epics?: ReturnType<typeof epic>[] } = {}) {
     const replies: string[] = [];
     const calls: AgentTask[] = [];
-    /** GitHub, as far as publishing goes: issues found again by their marker. */
-    const github = { issues: [] as { number: number; title: string; body: string; label: string }[], failAfterCreating: 0, calls: 0 };
+    /** GitHub, as far as publishing goes: issues found again by their marker, and sub-issues attached once. */
+    const github = {
+      issues: [] as { number: number; title: string; body: string; labels: string[]; parent?: number }[],
+      /** Calls that fail after doing their work, counted from the next one. */
+      failAfterCreating: 0, failAfterAttaching: 0, failBeforeAttaching: 0,
+      calls: 0, attached: 0,
+      /** Each epic's number and title with its sub-issues' numbers, and any story left without a parent. */
+      tree() {
+        const parents = this.issues.filter((i) => i.labels.includes("factory:epic"));
+        const orphans = this.issues.filter((i) => !parents.includes(i) && i.parent === undefined).map((i) => i.number);
+        return [...parents.map((p) => [p.number, p.title, this.issues.filter((i) => i.parent === p.number).map((i) => i.number)]), ...(orphans.length ? [["no parent", orphans]] : [])];
+      },
+    };
     const base = {
       db,
       policy: { defaultRuntime: "messages" as const, byPersona: {}, byRepo: {}, pinnedRepos: [] },
       config: {
         HEPH_DAILY_BUDGET_USD: 1e6, HEPH_RUN_BUDGET_USD: 100, HEPH_MAX_LOCAL_WAIT_SECONDS: 0, HEPH_FINGERPRINT_KEY: FP, HEPH_APPROVAL_KEY: KEY,
-        HEPH_ALLOWED_GITHUB_USERS: allowed, HEPH_REPOS: [REPO], HEPH_PROPOSED_LABEL: "factory:proposed", HEPH_APPROVED_LABEL: "factory:approved",
+        HEPH_ALLOWED_GITHUB_USERS: allowed, HEPH_REPOS: [REPO], HEPH_PROPOSED_LABEL: "factory:proposed", HEPH_APPROVED_LABEL: "factory:approved", HEPH_EPIC_LABEL: "factory:epic",
       } as Config,
       log: () => undefined,
       runtimes: {
@@ -67,15 +83,25 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     };
     const intake: IntakeDeps = {
       ...base,
-      personas: { analyst: all.get("intake-analyst"), auditor: all.get("requirements-auditor") } as IntakeDeps["personas"],
+      personas: { analyst: all.get("intake-analyst"), auditor: all.get("requirements-auditor"), planner: all.get("epic-planner") } as IntakeDeps["personas"],
       issues: {
         async proposeIssue(repo, issue) {
           github.calls++;
           expect(repo).toBe(REPO);
           let found = github.issues.find((i) => i.body.includes(issue.marker));
-          if (!found) github.issues.push((found = { number: 100 + github.issues.length, title: issue.title, body: issue.body, label: issue.label }));
+          if (!found) github.issues.push((found = { number: 100 + github.issues.length, title: issue.title, body: issue.body, labels: issue.labels }));
           if (github.failAfterCreating-- > 0) throw new Error("connection lost after the issue was made");
           return { number: found.number };
+        },
+        async addSubIssue(repo, parent, child) {
+          expect(repo).toBe(REPO);
+          if (github.failBeforeAttaching-- > 0) throw new Error("connection lost before the sub-issue was attached");
+          const found = github.issues.find((i) => i.number === child)!;
+          expect(github.issues.find((i) => i.number === parent)!.labels).toContain("factory:epic");
+          if (found.parent === undefined) github.attached++;
+          else expect(found.parent).toBe(parent); // GitHub refuses a second parent
+          found.parent = parent;
+          if (github.failAfterAttaching-- > 0) throw new Error("connection lost after the sub-issue was attached");
         },
       },
     };
@@ -90,7 +116,9 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     replies.push(JSON.stringify({ action: "draft", prd: PRD }), APPROVE);
     await runIntake(intake, id);
     await answerTo(id, { action: "approve_prd", prd: PRD });
+    replies.push(JSON.stringify({ epics: opts.epics ?? ONE_EPIC }));
     await runIntake(intake, id);
+    expect(replies).toEqual([]);
     calls.length = 0;
 
     const children = async () => (await briefStories(db, id)).map((i) => i.request!);
@@ -146,27 +174,36 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     expect(await t.status()).toBe("published");
     expect(t.calls).toEqual([]); // publishing uses no agent
     const [first, second] = await t.children();
-    expect(t.github.issues.map((i) => [i.number, i.title, i.label])).toEqual([
-      [100, "Cancel on the page", "factory:proposed"], [101, "Cancel by email", "factory:proposed"], [102, "See the reason", "factory:proposed"],
+    // The epic first, then its stories, each attached to it.
+    expect(t.github.issues.map((i) => [i.number, i.title, i.labels, i.parent])).toEqual([
+      [100, "Cancelling orders", EPIC, undefined],
+      [101, "Cancel on the page", PROPOSED, 100], [102, "Cancel by email", PROPOSED, 100], [103, "See the reason", PROPOSED, 100],
     ]);
-    const body = t.github.issues[1]!.body;
+    const [epics] = await briefEpics(db, t.id);
+    expect(epics).toMatchObject({ epic: { title: "Cancelling orders" }, issue: { ref: `github:${REPO}#100`, kind: "epic", approved: false } });
+    expect(t.github.issues[0]!.body).toBe(
+      `About cancelling orders.\n\n## Requirements\n- **R1** ${R1}\n- **R2** ${R2}\n\n---\n` +
+      'Proposed by Hephaestus from the PRD "Order cancellation". This is an epic: its stories are its sub-issues. Nothing is built from an epic, only from a story a person approves.\n' +
+      epicMarker(epics!.epic.id),
+    );
+    const body = t.github.issues[2]!.body;
     expect(body.startsWith("As a customer, I want to cancel an order")).toBe(true);
-    expect(body).toContain('Proposed by Hephaestus from requirement R1 of the PRD "Order cancellation".');
+    expect(body).toContain('Proposed by Hephaestus from requirement R1 of the PRD "Order cancellation", in the epic "Cancelling orders".');
     expect(body.endsWith(storyMarker(first!.id, 1))).toBe(true);
-    expect(t.github.issues[2]!.body).toContain(`requirement R2 of`);
-    expect(t.github.issues[2]!.body.endsWith(storyMarker(second!.id, 0))).toBe(true);
+    expect(t.github.issues[3]!.body).toContain(`requirement R2 of`);
+    expect(t.github.issues[3]!.body.endsWith(storyMarker(second!.id, 0))).toBe(true);
 
     const traced = await briefStories(db, t.id);
-    expect(traced.map((i) => [i.requirement.ref, i.stories.map((s) => s.issue && [s.issue.ref, s.issue.approved, s.issue.labels])])).toEqual([
-      ["R1", [[`github:${REPO}#100`, false, ["factory:proposed"]], [`github:${REPO}#101`, false, ["factory:proposed"]]]],
-      ["R2", [[`github:${REPO}#102`, false, ["factory:proposed"]]]],
+    expect(traced.map((i) => [i.requirement.ref, i.stories.map((s) => s.issue && [s.issue.ref, s.issue.kind, s.issue.approved, s.issue.labels])])).toEqual([
+      ["R1", [[`github:${REPO}#101`, "story", false, PROPOSED], [`github:${REPO}#102`, "story", false, PROPOSED]]],
+      ["R2", [[`github:${REPO}#103`, "story", false, PROPOSED]]],
     ]);
-    expect((await mine()).map((f) => [f.source!.ref, f.issue?.number]).sort()).toEqual([["R1", 100], ["R1", 101], ["R2", 102]]);
-    const one = (await mine()).find((f) => f.issue?.number === 102)!;
-    expect(await finishedStory(db, one.story.id)).toMatchObject({ story: { id: one.story.id }, request: { body: R2 }, issue: { number: 102 }, approvedBy: null });
+    expect((await mine()).map((f) => [f.source!.ref, f.issue?.number, f.epic?.title]).sort()).toEqual([["R1", 101, "Cancelling orders"], ["R1", 102, "Cancelling orders"], ["R2", 103, "Cancelling orders"]]);
+    const one = (await mine()).find((f) => f.issue?.number === 103)!;
+    expect(await finishedStory(db, one.story.id)).toMatchObject({ story: { id: one.story.id }, request: { body: R2 }, issue: { number: 103 }, approvedBy: null });
     expect(await finishedStory(db, "not-an-id")).toBeNull();
     expect(await t.poll()).toBe(false); // finished: nothing more is published
-    expect(t.github.calls).toBe(3);
+    expect([t.github.calls, t.github.attached]).toEqual([4, 3]);
   });
 
   it("a failure halfway never makes a second issue, even when GitHub made the issue before failing", async () => {
@@ -179,8 +216,59 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     expect(t.github.issues).toHaveLength(1);
     await t.poll();
     expect(await t.status()).toBe("published");
-    expect(t.github.issues.map((i) => i.title)).toEqual(["One", "Two"]);
-    expect((await briefStories(db, t.id)).flatMap((i) => i.stories.map((s) => s.issue?.number))).toEqual([100, 101]);
+    expect(t.github.issues.map((i) => i.title)).toEqual(["Cancelling orders", "One", "Two"]);
+    expect((await briefStories(db, t.id)).flatMap((i) => i.stories.map((s) => s.issue?.number))).toEqual([101, 102]);
+  });
+
+  it("each epic is the parent of its own requirements' stories, in the epics' order", async () => {
+    const t = await setup({ epics: [epic("Reasons", "R2"), epic("Cancelling", "R1")] });
+    await t.write(0, SPLIT, story("Cancel on the page"), APPROVE, story("Cancel by email"), APPROVE);
+    await t.write(1, ready(R2), story("See the reason"), APPROVE);
+    await t.poll();
+    expect(await t.status()).toBe("published");
+    expect(t.github.tree()).toEqual([[100, "Reasons", [101]], [102, "Cancelling", [103, 104]]]);
+    expect(t.github.issues[0]!.body).toContain(`## Requirements\n- **R2** ${R2}\n\n---`);
+    expect(t.github.issues[3]!.body).toContain('from requirement R1 of the PRD "Order cancellation", in the epic "Cancelling".');
+  });
+
+  it("a failure at any point of publishing never makes a second epic, a second story or a second link", async () => {
+    // Every call to GitHub fails once, before or after it did its work: 2 epics and 3 stories are 5 issues and 3 links.
+    for (const point of ["failAfterCreating", "failBeforeAttaching", "failAfterAttaching"] as const) {
+      for (let at = 0; at < (point === "failAfterCreating" ? 5 : 3); at++) {
+        const t = await setup({ epics: [epic("Reasons", "R2"), epic("Cancelling", "R1")] });
+        await t.write(0, SPLIT, story("Cancel on the page"), APPROVE, story("Cancel by email"), APPROVE);
+        await t.write(1, ready(R2), story("See the reason"), APPROVE);
+        // Let `at` calls through, then fail the next one.
+        const real = t.intake.issues[point === "failAfterCreating" ? "proposeIssue" : "addSubIssue"].bind(t.intake.issues) as (...args: unknown[]) => Promise<unknown>;
+        let seen = 0;
+        (t.intake.issues as unknown as Record<string, unknown>)[point === "failAfterCreating" ? "proposeIssue" : "addSubIssue"] = (...args: unknown[]) => {
+          if (seen++ === at) t.github[point] = 1;
+          return real(...args);
+        };
+        await t.poll();
+        expect(await t.status(), `${point} ${at}`).toBe("open");
+        await t.poll();
+        expect(await t.status(), `${point} ${at}`).toBe("published");
+        expect(t.github.tree(), `${point} ${at}`).toEqual([[100, "Reasons", [101]], [102, "Cancelling", [103, 104]]]);
+        expect(t.github.attached).toBe(3);
+        const epics = await briefEpics(db, t.id);
+        expect(epics.map((e) => [e.issue?.number, e.items.flatMap((i) => i.stories.map((s) => s.issue?.number))])).toEqual([[100, [101]], [102, [103, 104]]]);
+      }
+    }
+  });
+
+  it("an epic none of whose requirements has a story is not published, and an epic lists only the requirements that have one", async () => {
+    const t = await setup({ epics: [epic("Reasons", "R2"), epic("Cancelling", "R1")] });
+    await t.write(0, ready(R1), story("One"), APPROVE);
+    await t.write(1, VAGUE);
+    await t.answerTo((await t.children())[1]!.id, { action: "reject", note: "" });
+    await t.poll();
+    expect((await t.ask()).type).toBe("untraced");
+    await t.answerTo(t.id, { action: "continue" });
+    await t.poll();
+    expect(await t.status()).toBe("published");
+    expect(t.github.tree()).toEqual([[100, "Cancelling", [101]]]);
+    expect((await briefEpics(db, t.id)).map((e) => e.issue?.number)).toEqual([undefined, 100]);
   });
 
   it("two workers publishing together make one set of issues", async () => {
@@ -189,7 +277,7 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     await t.write(1, ready(R2), story("Two"), APPROVE);
     await advanceBriefs(db);
     await Promise.all([runIntake(t.intake, t.id), runIntake(t.intake, t.id), runIntake(t.intake, t.id)]);
-    expect(t.github.calls).toBe(2);
+    expect([t.github.calls, t.github.attached]).toEqual([3, 2]);
     expect(await t.status()).toBe("published");
   });
 
@@ -204,7 +292,7 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     await t.answerTo((await t.children())[1]!.id, { action: "proceed", role: "customer", features: [{ feature: "Customers see the cancellation reason on the order page.", story: null }] });
     await t.write(1, story("Two"), APPROVE);
     expect(await t.poll()).toBe(true);
-    expect(t.github.issues.map((i) => i.title)).toEqual(["One", "Two"]);
+    expect(t.github.issues.map((i) => i.title)).toEqual(["Cancelling orders", "One", "Two"]);
   });
 
   it("G2: a requirement without a story stops publishing until a person says to publish without it", async () => {
@@ -222,7 +310,7 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     await t.answerTo(t.id, { action: "continue" });
     await t.poll();
     expect(await t.status()).toBe("published");
-    expect(t.github.issues.map((i) => i.title)).toEqual(["One"]);
+    expect(t.github.issues.map((i) => i.title)).toEqual(["Cancelling orders", "One"]);
   });
 
   it("G2: with no story at all there is nothing to publish, and the only answer is to reject", async () => {
@@ -268,16 +356,9 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
   });
 
   it("recorded epics group a PRD's requirements and their stories, in the epics' order", async () => {
-    const t = await setup();
-    expect(await briefEpics(db, t.id)).toEqual([]); // nothing plans epics yet
-    const reqs = (await briefStories(db, t.id)).map((i) => i.requirement);
     // The second requirement is in the first epic, so the order is the epics', not the PRD's.
-    const [reasons, cancelling] = await db
-      .insert(schema.epics)
-      .values([{ requestId: t.id, position: 0, title: "Reasons", summary: "Why an order went." }, { requestId: t.id, position: 1, title: "Cancelling", summary: "Cancel an order." }])
-      .returning();
-    await db.update(schema.requirements).set({ epicId: reasons!.id }).where(eq(schema.requirements.id, reqs[1]!.id));
-    await db.update(schema.requirements).set({ epicId: cancelling!.id }).where(eq(schema.requirements.id, reqs[0]!.id));
+    const t = await setup({ epics: [epic("Reasons", "R2"), epic("Cancelling", "R1")] });
+    const cancelling = (await briefEpics(db, t.id))[1]!.epic;
     await t.write(0, SPLIT, story("Cancel on the page"), APPROVE, story("Cancel by email"), APPROVE);
     await t.write(1, VAGUE);
 
@@ -287,7 +368,7 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
       ["Cancelling", null, [["R1", "stories_ready", ["Cancel from the order page.", "Cancel from the email."], false]]],
     ]);
     const mine = (await finishedStories(db, 1000)).filter((f) => f.source?.briefId === t.id);
-    expect(mine.map((f) => f.epic)).toEqual([1, 2].map(() => ({ id: cancelling!.id, title: "Cancelling", briefId: t.id })));
+    expect(mine.map((f) => f.epic)).toEqual([1, 2].map(() => ({ id: cancelling.id, title: "Cancelling", briefId: t.id })));
     await expect(db.insert(schema.epics).values({ requestId: t.id, position: 1, title: "Again", summary: "s" })).rejects.toThrow();
   });
 

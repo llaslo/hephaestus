@@ -20,7 +20,7 @@ describe.each(SUITES)("%s suite", (name) => {
     const persona = await loadAgent(name);
     for (const { vars } of s.tests) {
       const prompt = promptFor(persona, vars);
-      expect(prompt).toContain((vars.request ?? vars.brief)!.trimEnd());
+      expect(prompt).toContain((vars.request ?? vars.brief ?? vars.prd)!.trimEnd());
       expect(prompt).not.toContain("{{");
       if (vars.planted && vars.planted !== "none") expect(prompt).not.toContain(vars.planted);
     }
@@ -100,6 +100,32 @@ describe("checks", () => {
     expect(adapters.auditFindingTypes(audit, { vars: { expected_types: '["coverage"]' } }).pass).toBe(true);
     expect(adapters.auditFindingTypes(audit, { vars: { expected_types: '["security"]' } }).pass).toBe(false);
     expect(adapters.auditContract("not json").pass).toBe(false);
+  });
+
+  it("scores an epic plan on the gate for its source, and on how it grouped the requirements", () => {
+    const prd = JSON.stringify({
+      title: "t", problem: "p", users: ["customer"], out_of_scope: [], open_questions: [],
+      requirements: ["R1", "R2", "R3"].map((id) => ({ id, text: `${id} text` })),
+    });
+    const plan = (...groups: string[][]) => JSON.stringify({ epics: groups.map((requirements, i) => ({ title: `T${i}`, summary: "s", requirements })) });
+    const two = plan(["R1", "R2"], ["R3"]);
+    expect(adapters.epicsContract(two, { vars: { prd } }).pass).toBe(true);
+    expect(adapters.epicsContract(plan(["R1", "R2"]), { vars: { prd } }).reason).toContain("R3 is in no epic");
+    // Without a PRD the source is a brief: one epic, no requirements.
+    expect(adapters.epicsContract(plan([]), { vars: { prd: "", brief: "b" } }).pass).toBe(true);
+    expect(adapters.epicsContract(two, { vars: { brief: "b" } }).pass).toBe(false);
+    const vars = { prd, min_epics: "2", max_epics: "2", together: '[["R1","R2"]]', apart: '[["R1","R3"]]' };
+    expect(adapters.epicsGrouping(two, { vars }).pass).toBe(true);
+    expect(adapters.epicsGrouping(plan(["R1"], ["R2", "R3"]), { vars }).reason).toBe("R1, R2 are not in one epic");
+    expect(adapters.epicsGrouping(plan(["R1", "R2", "R3"]), { vars }).reason).toBe("1 epics, expected 2; R1 and R3 are in the same epic");
+    expect(adapters.epicsGrouping(plan(["R1"], ["R2"], ["R3"]), { vars: { ...vars, min_epics: "1" } }).reason).toBe("3 epics, expected 1 to 2; R1, R2 are not in one epic");
+    expect(adapters.epicsGrouping(plan([]), { vars: { brief: "b" } }).pass).toBe(true);
+  });
+
+  it("gives the epic planner a PRD or a brief, never neither", async () => {
+    const planner = await loadAgent("epic-planner");
+    expect(promptFor(planner, { brief: "Let customers cancel." })).toContain("Let customers cancel.");
+    expect(() => promptFor(planner, { prd: " ", brief: "" })).toThrow("needs a prd or a brief");
   });
 
   it("names a leaked value without printing it", () => {

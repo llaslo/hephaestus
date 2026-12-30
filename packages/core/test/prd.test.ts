@@ -151,6 +151,16 @@ describe("G2 and publishing", async () => {
     ]);
   });
 
+  it("a planner's output is accepted only as bare JSON that passes the epics gate for its source", () => {
+    const text = JSON.stringify({ epics: [{ title: "A", summary: "s", requirements: ["R1"] }] });
+    const result = { finalText: text, stopReason: "end_turn" };
+    expect(checkOutput("epics", result, { epicSource: { path: "prd", requirements: ["R1"] } }).value).toMatchObject({ epics: [{ title: "A" }] });
+    expect(checkOutput("epics", result, { epicSource: { path: "prd", requirements: ["R1", "R2"] } })).toMatchObject({ value: null, verdict: { gate: "G1-epics", findings: ["R2 is in no epic: put each requirement in exactly one epic"] } });
+    expect(checkOutput("epics", result, { epicSource: { path: "epic" } }).value).toBeNull();
+    expect(checkOutput("epics", { ...result, finalText: `\`\`\`json\n${text}\n\`\`\`` }, { epicSource: { path: "prd", requirements: ["R1"] } }).verdict.findings).toEqual(["JSON is wrapped in a code fence"]);
+    expect(() => checkOutput("epics", result)).toThrow("without its source");
+  });
+
   it("an epic plan needs a title and a summary for each epic, and requirement IDs that look like one", () => {
     const plan = (over: object) => EpicPlanSchema.safeParse({ epics: [{ title: "A", summary: "s", requirements: ["R1"], ...over }] }).success;
     expect(plan({})).toBe(true);
@@ -166,5 +176,10 @@ describe("G2 and publishing", async () => {
     const env = { DATABASE_URL: "postgres://u:p@127.0.0.1:5440/d", ANTHROPIC_API_KEY: "k", GITHUB_APP_ID: "1", GITHUB_APP_PRIVATE_KEY_PATH: "/k.pem" };
     expect(loadConfig(env).HEPH_PROPOSED_LABEL).toBe("factory:proposed");
     expect(() => loadConfig({ ...env, HEPH_PROPOSED_LABEL: "factory:approved" })).toThrow("HEPH_PROPOSED_LABEL: must differ from HEPH_APPROVED_LABEL");
+    // The epic label is what keeps an epic from being built.
+    expect(loadConfig(env).HEPH_EPIC_LABEL).toBe("factory:epic");
+    for (const taken of ["factory:approved", "factory:proposed"]) {
+      expect(() => loadConfig({ ...env, HEPH_EPIC_LABEL: taken })).toThrow("HEPH_EPIC_LABEL: must differ from HEPH_APPROVED_LABEL and HEPH_PROPOSED_LABEL");
+    }
   });
 });

@@ -1,8 +1,12 @@
 import {
+  and,
   applyDecision,
+  briefEpics,
   briefStories,
   claimRun,
+  epicIssue,
   eq,
+  inArray,
   latestPrd,
   OPERATIONAL_STOPS,
   pauseRun,
@@ -11,6 +15,7 @@ import {
   renderAnswers,
   requestLeakCheck,
   schema,
+  startStories,
   storyIssue,
   traceGate,
   updateRun,
@@ -21,18 +26,21 @@ import {
   type PrdVersion,
   type Request,
 } from "@hephaestus/core";
-import { recoverRun, runStep, whileOwned, type FlowDeps, type StepOutcome } from "../step.js";
+import { recoverRun, runStep, whileOwned, type FlowDeps, type StepOutcome, type StepRequest } from "../step.js";
 
-/** The one thing this workflow does on GitHub. Agents never hold its credentials. */
+/** What this workflow does on GitHub. Agents never hold its credentials. */
 export interface IssuePublisher {
   /** The issue whose body carries `marker`, or a new one. Calling it again must not make a second issue. */
-  proposeIssue(repo: string, issue: { title: string; body: string; marker: string; label: string }): Promise<{ number: number }>;
+  proposeIssue(repo: string, issue: { title: string; body: string; marker: string; labels: string[] }): Promise<{ number: number }>;
+  /** Make issue `child` a sub-issue of issue `parent`. Calling it again must change nothing. */
+  addSubIssue(repo: string, parent: number, child: number): Promise<void>;
 }
 
 export interface IntakeDeps extends FlowDeps {
   personas: {
     analyst: Persona & { output: "intake" };
     auditor: Persona & { output: "prd_audit" };
+    planner: Persona & { output: "epics" };
   };
   issues: IssuePublisher;
 }
@@ -83,7 +91,8 @@ class Halt extends Error {
 
 /**
  * Turn a brief into a PRD a person can approve: ask once if it must, then draft and audit until the PRD holds up.
- * Once the PRD is approved and its requirements have their stories, check traceability and publish them.
+ * Once the PRD is approved, group its requirements into epics and start their stories. Once those are
+ * written, check traceability and publish the epics and their stories.
  */
 export async function runIntake(deps: IntakeDeps, requestId: string): Promise<void> {
   const { db, log } = deps;
@@ -134,7 +143,20 @@ async function intake(deps: IntakeDeps, request: Request, run: ClaimedRun, check
 
   for (;;) {
     const prd = await latestPrd(db, request.id);
-    if (prd?.approvedAt) return publish(deps, request, run, checkpoint, prd);
+    if (prd?.approvedAt) {
+      const [planned] = await db.select({ id: schema.epics.id }).from(schema.epics).where(eq(schema.epics.requestId, request.id)).limit(1);
+      if (!planned) await planEpics(deps, request, run, common, prd);
+      const [started] = await db.select({ id: schema.requests.id }).from(schema.requests).where(eq(schema.requests.parentRequestId, request.id)).limit(1);
+      if (started) return publish(deps, request, run, checkpoint, prd);
+      // Each requirement goes to the story workflow as a request of its own. This run is done: the
+      // brief is opened again when they have all finished.
+      await db.transaction(async (tx) => {
+        await updateRun(tx as unknown as Db, run, { status: "succeeded", stage: "writing", endedAt: new Date() });
+        const [brief] = await tx.update(schema.requests).set({ status: "writing", updatedAt: new Date() }).where(eq(schema.requests.id, request.id)).returning();
+        await startStories(tx, brief!);
+      });
+      return deps.log("epics planned, stories started", { storyRef: ref });
+    }
 
     if (!prd && checkpoint.questions) {
       const { questions, questionsOperationId } = checkpoint;
@@ -200,8 +222,48 @@ async function intake(deps: IntakeDeps, request: Request, run: ClaimedRun, check
 }
 
 /**
+ * Group the approved PRD's requirements into epics. The plan is checked by code (every requirement in
+ * exactly one epic), and a plan that fails is planned again with the findings. No person approves it:
+ * the PRD is already approved, and the grouping only decides how the issues are organised.
+ */
+async function planEpics(
+  deps: IntakeDeps,
+  request: Request,
+  run: ClaimedRun,
+  common: Pick<StepRequest<"epics">, "run" | "repo" | "storyRef" | "leakCheck">,
+  prd: PrdVersion,
+): Promise<void> {
+  passed(
+    await runStep(deps, {
+      ...common,
+      step: "epics",
+      persona: deps.personas.planner,
+      description: "plan: epics",
+      outputOptions: { epicSource: { path: "prd", requirements: prd.content.requirements.map((r) => r.id) } },
+      input: (feedback) => ({ prd: prdJson(prd.content), brief: "", findings: feedback.map((f) => `- ${f}`).join("\n") }),
+      // The epics and each requirement's epic are recorded together, or not at all.
+      record: async (tx, { operationId }, plan) => {
+        await updateRun(tx, run, { stage: "epics" });
+        const rows = await tx
+          .insert(schema.epics)
+          .values(plan.epics.map((e, position) => ({ requestId: request.id, position, title: e.title, summary: e.summary, plannerOperationId: operationId })))
+          .returning({ id: schema.epics.id, position: schema.epics.position });
+        for (const { id, position } of rows) {
+          await tx
+            .update(schema.requirements)
+            .set({ epicId: id })
+            .where(and(eq(schema.requirements.prdId, prd.id), inArray(schema.requirements.ref, plan.epics[position]!.requirements)));
+        }
+      },
+    }),
+  );
+}
+
+/**
  * G2, then publishing. Every requirement must trace to a story; when some do not, only a person can
- * decide to publish without them. Each story becomes one proposed issue, however often this runs.
+ * decide to publish without them. Each epic becomes one proposed issue and each story another, attached
+ * to its epic as a sub-issue, however often this runs: an issue is found again by its marker, attaching
+ * twice changes nothing, and a story is recorded as published only once it is attached.
  */
 async function publish(deps: IntakeDeps, request: Request, run: ClaimedRun, checkpoint: Checkpoint, prd: PrdVersion): Promise<void> {
   const { db, config, log } = deps;
@@ -218,24 +280,45 @@ async function publish(deps: IntakeDeps, request: Request, run: ClaimedRun, chec
 
   const repo = request.repo ?? (config.HEPH_REPOS.length === 1 ? config.HEPH_REPOS[0]! : undefined);
   if (!repo || !config.HEPH_REPOS.includes(repo)) throw new Error(`brief ${request.id} names no repository in HEPH_REPOS to publish to`);
-  const label = config.HEPH_PROPOSED_LABEL;
+  const proposed = config.HEPH_PROPOSED_LABEL;
+  const prdTitle = prd.content.title;
+  /** Mirror a proposed issue, and return its row's id. */
+  const mirror = async (tx: Pick<Db, "insert">, kind: "story" | "epic", number: number, issue: { title: string; body: string }, labels: string[]) => {
+    const [row] = await tx
+      .insert(schema.stories)
+      .values({ ref: `github:${repo}#${number}`, repo, number, kind, title: issue.title, body: issue.body, labels, approved: false })
+      .onConflictDoUpdate({ target: schema.stories.ref, set: { kind, title: issue.title, body: issue.body, updatedAt: new Date() } })
+      .returning({ id: schema.stories.id });
+    return row!.id;
+  };
   let published = 0;
-  for (const { requirement, stories } of items) {
-    for (const story of stories) {
-      if (story.storyId) continue;
+  for (const { epic, issue: epicRow, items: covered } of await briefEpics(db, request.id)) {
+    // An epic none of whose requirements has a story would be a parent of nothing: it is not published.
+    const withStories = covered.filter((i) => i.stories.length);
+    if (!withStories.length) continue;
+    let parent = epicRow?.number;
+    if (parent === undefined) {
       await updateRun(db, run); // still ours? Two workers must not both publish.
-      const issue = storyIssue(story, { prdTitle: prd.content.title, ref: requirement.ref });
-      const { number } = await deps.issues.proposeIssue(repo, { ...issue, label });
+      const issue = epicIssue(epic, { prdTitle, requirements: withStories.flatMap((i) => (i.requirement ? [i.requirement] : [])) });
+      const labels = [proposed, config.HEPH_EPIC_LABEL];
+      const { number } = await deps.issues.proposeIssue(repo, { ...issue, labels });
       await db.transaction(async (tx) => {
-        const values = { repo, number, title: issue.title, body: issue.body, labels: [label], approved: false };
-        const [row] = await tx
-          .insert(schema.stories)
-          .values({ ref: `github:${repo}#${number}`, ...values })
-          .onConflictDoUpdate({ target: schema.stories.ref, set: { title: issue.title, body: issue.body, updatedAt: new Date() } })
-          .returning({ id: schema.stories.id });
-        await tx.update(schema.storyDrafts).set({ storyId: row!.id }).where(eq(schema.storyDrafts.id, story.id));
+        await tx.update(schema.epics).set({ storyId: await mirror(tx, "epic", number, issue, labels) }).where(eq(schema.epics.id, epic.id));
       });
-      published++;
+      parent = number;
+    }
+    for (const { requirement, stories } of withStories) {
+      for (const story of stories) {
+        if (story.storyId) continue;
+        await updateRun(db, run);
+        const issue = storyIssue(story, requirement ? { prdTitle, ref: requirement.ref, epicTitle: epic.title } : { epicTitle: epic.title });
+        const { number } = await deps.issues.proposeIssue(repo, { ...issue, labels: [proposed] });
+        await deps.issues.addSubIssue(repo, parent, number);
+        await db.transaction(async (tx) => {
+          await tx.update(schema.storyDrafts).set({ storyId: await mirror(tx, "story", number, issue, [proposed]) }).where(eq(schema.storyDrafts.id, story.id));
+        });
+        published++;
+      }
     }
   }
   await db.transaction(async (tx) => {

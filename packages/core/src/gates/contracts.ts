@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { GateVerdict } from "../gates.js";
-import { IntakeSchema, PrdAuditSchema, StoryReviewSchema, TriageSchema, type Intake, type PrdAudit, type StoryReview, type Triage } from "../schemas.js";
+import { EpicPlanSchema, IntakeSchema, PrdAuditSchema, StoryReviewSchema, TriageSchema, type EpicPlan, type Intake, type PrdAudit, type StoryReview, type Triage } from "../schemas.js";
+import { epicsGate, type EpicSource } from "./epics.js";
 import { prdGate } from "./prd.js";
 
 export type ContractResult<T> = { verdict: GateVerdict; value: T } | { verdict: GateVerdict; value: null };
@@ -49,3 +50,11 @@ export function intakeContract(output: string, opts: { mayAsk?: boolean } = {}):
 
 /** Checks the audit is well formed. A well-formed "revise" passes; acting on the verdict is the workflow's job. */
 export const prdAuditContract = (output: string): ContractResult<PrdAudit> => bareJson("prd-audit-contract", PrdAuditSchema, output);
+
+/** A well-formed plan must also group what it was planned from correctly: see epicsGate. */
+export function epicPlanContract(output: string, source: EpicSource): ContractResult<EpicPlan> {
+  const result = bareJson("epics-contract", EpicPlanSchema, output);
+  if (result.value === null) return result;
+  const verdict = epicsGate(result.value, source);
+  return verdict.passed ? result : { verdict, value: null };
+}

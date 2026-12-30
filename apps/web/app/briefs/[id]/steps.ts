@@ -16,6 +16,8 @@ export interface Progress {
   /** The type of the question waiting for a person, if there is one. */
   ask: string | null;
   approvalPending: boolean;
+  /** How many epics the PRD's requirements were grouped into. 0 until they are planned. */
+  epics: number;
   requirements: { status: Request["status"] | null; waiting: boolean }[];
 }
 
@@ -32,8 +34,11 @@ export function briefSteps(p: Progress): Step[] {
   const written = reqs.filter((r) => r.status === "stories_ready").length;
   const waitingOn = reqs.filter((r) => r.waiting).length;
   const allFinished = approved && reqs.length > 0 && reqs.every((r) => FINISHED.has(r.status));
-  const publishing = status === "open" && approved && !p.approvalPending;
-  const count = reqs.length ? `${written} of ${reqs.length} requirements` : "";
+  // An approved brief is open twice: while its epics are planned, and again when its stories are published.
+  const planning = status === "open" && approved && !p.approvalPending && p.epics === 0;
+  const publishing = status === "open" && approved && !p.approvalPending && !planning;
+  const epics = p.epics === 1 ? "1 epic" : `${p.epics} epics`;
+  const count = reqs.length ? `${p.epics ? `${epics} · ` : ""}${written} of ${reqs.length} requirements` : "";
 
   const pick = (waiting: boolean, current: boolean, done: boolean): StepState => (waiting ? "waiting" : current ? "current" : done ? "done" : "upcoming");
   const person = "Waiting for a person";
@@ -49,8 +54,8 @@ export function briefSteps(p: Progress): Step[] {
       return { label: "PRD approved", state, note: state === "waiting" ? person : state === "current" ? working : state === "done" ? `By ${p.approver ?? "a person"}` : "" };
     })(),
     (() => {
-      const state = pick(status === "writing" && waitingOn > 0, status === "writing", allFinished || status === "published" || publishing);
-      return { label: "Stories written", state, note: state === "waiting" ? `${waitingOn} waiting for a person` : state === "upcoming" ? "" : count };
+      const state = pick(status === "writing" && waitingOn > 0, status === "writing" || planning, allFinished || status === "published" || publishing);
+      return { label: "Stories written", state, note: state === "waiting" ? `${waitingOn} waiting for a person` : state === "upcoming" ? "" : planning ? "Planning the epics" : count };
     })(),
     (() => {
       const state = pick(p.ask === "untraced" || p.ask === "no_stories", publishing, status === "published");

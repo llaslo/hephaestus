@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "./db/client.js";
 import { decisionRequests, operations, prds, requests, users, workflowRuns, type PrdVersion } from "./db/schema.js";
-import { briefStories } from "./delivery.js";
+import { briefEpics, briefStories } from "./delivery.js";
 import type { Prd } from "./schemas.js";
 
 /** JSON with sorted keys, so equal values always give equal text. */
@@ -60,6 +60,8 @@ export async function briefView(db: Db, requestId: string) {
     approver: approver ?? null,
     /** Each requirement of the approved PRD, with its story request and stories. Empty until approval. */
     requirements: stories,
+    /** The epics the requirements were grouped into, each with its requirements and their stories. Empty until they are planned. */
+    epics: await briefEpics(db, requestId),
     /** The question waiting for a person, if there is one. */
     ask: ask ?? null,
     /** A person has approved the PRD, and the worker has not recorded it yet. */

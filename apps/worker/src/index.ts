@@ -64,6 +64,7 @@ async function main() {
   const intakePersonas: IntakeDeps["personas"] = {
     analyst: requirePersona(personas, "intake-analyst", "intake"),
     auditor: requirePersona(personas, "requirements-auditor", "prd_audit"),
+    planner: requirePersona(personas, "epic-planner", "epics"),
   };
 
   // The SDK waits and retries a rate limit or an overloaded API itself: five tries is about 15 seconds.
@@ -133,7 +134,7 @@ async function main() {
     }
     for (const repo of config.HEPH_REPOS) {
       try {
-        const issues = await github.approvedIssues(repo, config.HEPH_APPROVED_LABEL);
+        const issues = await github.approvedIssues(repo, config.HEPH_APPROVED_LABEL, config.HEPH_EPIC_LABEL);
         for (const issue of issues) {
           // singletonKey: never two runs for the same issue at once.
           // Only a pointer is queued: issue text may hold credentials, and the queue is a database table.
@@ -153,7 +154,7 @@ async function main() {
     for (const job of jobs) {
       const { repo, number } = job.data;
       const seenAt = new Date().toISOString();
-      const issue = await github.approvedIssue(repo, number, config.HEPH_APPROVED_LABEL);
+      const issue = await github.approvedIssue(repo, number, config.HEPH_APPROVED_LABEL, config.HEPH_EPIC_LABEL);
       if (!issue) continue;
       await runHello({ db, github, runtimes, persona: hello, policy, config, log }, { repo, issue, seenAt });
     }
