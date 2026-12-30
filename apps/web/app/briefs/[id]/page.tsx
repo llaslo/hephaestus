@@ -39,6 +39,28 @@ function Progress({ row }: { row: Row }) {
   }
 }
 
+/** One requirement with where it stands and the stories written from it. */
+function RequirementRow({ row }: { row: Row }) {
+  return (
+    <LiveRow className={row.askId ? "row-attention" : undefined} signature={`${row.request?.status}${row.askId}${row.stories.map((s) => s.issue?.number).join()}`}>
+      <td><span className="ref" title={row.requirement.text}>{row.requirement.ref}</span></td>
+      <td><Progress row={row} /></td>
+      <td className="cell-wide">
+        {row.stories.length === 0 ? <span className="cell-empty">—</span> : (
+          <div className="cell-stack">
+            {row.stories.map((s) => (
+              <div key={s.id}>
+                <Link href={`/stories/${s.id}`}>{storyTitle(s)}</Link>
+                {s.issue && <> <IssueLink issue={s.issue} short /></>}
+              </div>
+            ))}
+          </div>
+        )}
+      </td>
+    </LiveRow>
+  );
+}
+
 function PrdState({ prd }: { prd: NonNullable<View["prd"]> }) {
   if (prd.approvedAt) return <Badge kind="success" icon="check-circle">Approved</Badge>;
   if (!prd.audit) return <Badge kind="info" icon="spinner" spin>Draft, being audited</Badge>;
@@ -50,7 +72,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   await requireUser();
   const view = await briefView(db, (await params).id);
   if (!view) notFound();
-  const { request, prd, approver, ask, answers, costUsd, approvalPending, requirements } = view;
+  const { request, prd, approver, ask, answers, costUsd, approvalPending, requirements, epics } = view;
   const { removed, answered } = await searchParams;
   const { status } = request;
   const working = status === "open";
@@ -59,7 +81,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   const written = requirements.filter((r) => r.request?.status === "stories_ready").length;
   // Anything a worker will move along without a person. An answered question waits for the worker too.
   const live = working || writing || (status === "needs_human" && !ask);
-  const words = working && approvalPending ? "Recording your approval" : working && prd?.approvedAt ? "Publishing the stories" : STATUS[status];
+  const words = working && approvalPending ? "Recording your approval" : working && prd?.approvedAt ? (epics.length ? "Publishing the stories" : "Planning the epics") : STATUS[status];
   const title = prd?.content.title ?? "PRD not written yet";
   const steps = briefSteps({
     status,
@@ -68,6 +90,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
     approver: approver?.login ?? null,
     ask: ask?.type ?? null,
     approvalPending,
+    epics: epics.length,
     requirements: requirements.map((r) => ({ status: r.request?.status ?? null, waiting: r.askId !== null })),
   });
 
@@ -104,7 +127,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
           ) : writing ? (
             <Callout kind="info" icon="spinner" spin title="Stories are being written." />
           ) : status === "published" ? (
-            <Callout kind="success" title="Published as proposed issues.">Each issue carries the proposed label. Nothing is built from one until a person approves it on GitHub.</Callout>
+            <Callout kind="success" title="Published as proposed issues.">Each epic is an issue, with its stories as sub-issues. Nothing is built from a story until a person approves it on GitHub, and nothing is ever built from an epic.</Callout>
           ) : status === "rejected" ? (
             <Callout kind="error" icon="x-circle" live={false} title="Rejected." />
           ) : (
@@ -133,33 +156,28 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
           {requirements.length > 0 && (
             <section className="section" id="stories">
               <div className="section-header">
-                <h2 className="section-title">Stories<span className="count">{written} of {requirements.length} requirements</span></h2>
+                <h2 className="section-title">Stories<span className="count">{epics.length > 0 && `${epics.length === 1 ? "1 epic" : `${epics.length} epics`} · `}{written} of {requirements.length} requirements</span></h2>
               </div>
               <div className="table-wrap">
                 <table className="table">
                   <thead>
                     <tr><th scope="col">Requirement</th><th scope="col">Progress</th><th scope="col">Stories</th></tr>
                   </thead>
-                  <tbody>
-                    {requirements.map((row) => (
-                      <LiveRow key={row.requirement.id} className={row.askId ? "row-attention" : undefined} signature={`${row.request?.status}${row.askId}${row.stories.map((s) => s.issue?.number).join()}`}>
-                        <td><span className="ref" title={row.requirement.text}>{row.requirement.ref}</span></td>
-                        <td><Progress row={row} /></td>
-                        <td className="cell-wide">
-                          {row.stories.length === 0 ? <span className="cell-empty">—</span> : (
-                            <div className="cell-stack">
-                              {row.stories.map((s) => (
-                                <div key={s.id}>
-                                  <Link href={`/stories/${s.id}`}>{storyTitle(s)}</Link>
-                                  {s.issue && <> <IssueLink issue={s.issue} short /></>}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </td>
+                  {epics.length === 0 ? <tbody>{requirements.map((row) => <RequirementRow key={row.requirement.id} row={row} />)}</tbody> : epics.map(({ epic, issue, items }, i) => (
+                    <tbody key={epic.id}>
+                      <LiveRow className="row-group" signature={`${issue?.number}`}>
+                        <th colSpan={3} scope="rowgroup">
+                          <div className="row-group-head">
+                            <span className="row-group-kicker">Epic {i + 1}</span>
+                            <span>{epic.title}</span>
+                            {issue && <IssueLink issue={issue} short />}
+                          </div>
+                          <span className="cell-sub">{epic.summary}</span>
+                        </th>
                       </LiveRow>
-                    ))}
-                  </tbody>
+                      {items.map((row) => row.requirement && <RequirementRow key={row.requirement.id} row={{ ...row, requirement: row.requirement }} />)}
+                    </tbody>
+                  ))}
                 </table>
               </div>
             </section>

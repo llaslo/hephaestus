@@ -25,4 +25,4 @@ export * from "./config.js";
 export * from "./db/client.js";
 export * as schema from "./db/schema.js";
 export type { BriefPath, DecisionRequest, Epic, PrdVersion, Request, RequestWorkflow, Requirement, Story, StoryDraft, User } from "./db/schema.js";
-export { eq, and, asc, desc, gte, isNotNull, isNull, sql } from "drizzle-orm";
+export { eq, and, asc, desc, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";

@@ -4,7 +4,7 @@ import { TIERS } from "./models.js";
 import { RUNTIMES } from "./placement.js";
 
 /** What a persona returns. How each one is written and checked is in outputs.ts. */
-export const OUTPUT_NAMES = ["change_proposal", "triage", "story", "story_review", "intake", "prd_audit"] as const;
+export const OUTPUT_NAMES = ["change_proposal", "triage", "story", "story_review", "intake", "prd_audit", "epics"] as const;
 export type OutputName = (typeof OUTPUT_NAMES)[number];
 
 const PersonaFields = z.strictObject({

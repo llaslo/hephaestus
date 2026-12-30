@@ -1,0 +1,14 @@
+# Plans a brief's epics: groups an approved PRD's requirements into epics, or names the one epic of a
+# brief that needs no PRD. Each epic becomes a parent issue for its stories.
+# New in Hephaestus: there is no certification baseline. Any edit to the prompt is a new version:
+# add a file, raise `version`, and run the evals again before switching.
+name: epic-planner
+version: 1
+category: requirements
+defaultTier: haiku
+runtime: messages
+maxTurns: 1
+budgetUsd: 0.10
+timeoutSeconds: 300
+prompt: prompts/epic-planner.v1.md
+output: epics

@@ -1,6 +1,6 @@
 # Epics plan
 
-Status: planned on 2026-12-30. PR 1 is done; PR 2 is next. Written to be picked up cold.
+Status: planned on 2026-12-30. PRs 1 and 2 are done; PR 3 is next. Written to be picked up cold.
 
 ## Goal
 
@@ -24,6 +24,8 @@ After this work:
 ## Open, with my recommendation
 
 Confirm these with the owner before the PR that needs each one. None blocks PR 1.
+
+The owner confirmed 1, 2 and 3 as recommended on 2026-12-30. 4 and 5 are still open.
 
 1. **Does a person approve the grouping into epics (PRD path)?** Recommend no. The PRD is already approved, the grouping only changes how issues are organised, and a code gate checks it. Show the epics on the brief's page. Needed for PR 2.
 2. **Is each requirement in exactly one epic?** Recommend yes. It keeps traceability simple: a story has one requirement, a requirement has one epic. Needed for PR 2.
@@ -89,7 +91,7 @@ The local database was reset on 2026-12-30, so there is no real data to migrate.
 
 - `flows/intake.ts` gains three steps around what exists. Before anything else: if `path` is null, run the sizer once (keep its suggestion in the checkpoint) and stop with a `path` decision. After that, branch on `path`. PRD path: after the PRD is approved and before `startStories`, run the planner and record the epics and each requirement's `epic_id` in one transaction. Epic path: run the planner in brief mode, record the one epic, start its child request.
 - `publish`: for each epic, propose the epic issue first, then its stories, then attach each story as a sub-issue. Every step must be safe to repeat: the existing rule that a failure halfway never makes a second issue applies to epics and to attaching.
-- `github.ts`: `proposeIssue` takes more than one label. New `addSubIssue(repo, parent, child)`. **Look the sub-issues API up before writing this**: as far as I know it is `POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues` with the child's issue id (not its number) as `sub_issue_id`, plus a list endpoint to check what is already attached. Confirm the endpoint, what it returns when the child is already attached, the limits on sub-issues per parent, and that the GitHub App's "Issues: write" permission covers it.
+- `github.ts`: `proposeIssue` takes more than one label. New `addSubIssue(repo, parent, child)`. Looked up and tried in the sandbox on 2026-12-30: it is `POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues` with the child's issue id (not its number) as `sub_issue_id`, and `GET` on the same path lists what is attached. The GitHub App can do both with the permissions it has. The documentation does not say what adding a child twice does, so `addSubIssue` lists first and adds only what is missing. A parent takes at most 100 sub-issues; nothing guards that yet, and a brief that went over would stop for a person after three failed tries.
 - `approvedIssues` and `approvedIssue` skip issues labelled `factory:epic` (new config `HEPH_EPIC_LABEL`, default `factory:epic`), so an epic can never be picked up to be built.
 - `request.ts` (the CLI): `--show` prints the path and the epics.
 
@@ -125,7 +127,8 @@ Each one leaves `main` working, has tests, and is checked in a browser where it 
 ## Risks
 
 - **An epic issue gets built.** The build workflow picks up any issue with the approved label. The `factory:epic` guard in PR 2 must land in the same PR that first creates an epic issue, with a test.
-- **Sub-issues API.** It is newer than the rest of what the worker uses. If the GitHub App cannot use it, fall back to a task list of links in the epic's body and tell the owner; do not silently change E4.
+- **Sub-issues API.** Settled in PR 2: the GitHub App can use it, so no fallback was needed.
+- **One epic per requirement.** In the sandbox run of PR 2, a PRD with three requirements became three epics of one story each. Each requirement was a capability of its own, so the plan was defensible, but an epic with one story adds little. If the owner sees this often, add eval cases for it and a new prompt version.
 - **Triage on a brief.** Triage was evaluated on short requests. A small brief is close to one, but meeting notes or an email are not. PR 3's end-to-end cases should include a messy small brief. If triage does badly on those, the fix is a step that restates the brief as a standalone request, which is a new prompt and needs the owner's say.
 - **An extra stop on every brief** (E1). Watch whether the owner finds it tedious; open question 4 is the way out.
 - **Invention in epic titles and summaries.** Nothing audits them on the epic path except the evals. Keep the output short and the rubric strict.

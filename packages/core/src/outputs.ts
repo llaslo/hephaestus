@@ -1,6 +1,7 @@
-import { intakeContract, prdAuditContract, storyReviewContract, triageContract, type ContractResult } from "./gates/contracts.js";
+import { epicPlanContract, intakeContract, prdAuditContract, storyReviewContract, triageContract, type ContractResult } from "./gates/contracts.js";
+import type { EpicSource } from "./gates/epics.js";
 import { storyGate } from "./gates/story.js";
-import { ChangeProposalSchema, extractJsonBlock, type ChangeProposal, type Intake, type OutputName, type PrdAudit, type StoryReview, type Triage } from "./schemas.js";
+import { ChangeProposalSchema, extractJsonBlock, type ChangeProposal, type EpicPlan, type Intake, type OutputName, type PrdAudit, type StoryReview, type Triage } from "./schemas.js";
 
 export interface OutputTypes {
   change_proposal: ChangeProposal;
@@ -9,6 +10,7 @@ export interface OutputTypes {
   story_review: StoryReview;
   intake: Intake;
   prd_audit: PrdAudit;
+  epics: EpicPlan;
 }
 
 /**
@@ -22,6 +24,8 @@ export interface OutputOptions {
   role?: string;
   /** For intake: false once the analyst's questions have been answered. */
   mayAsk?: boolean;
+  /** For epics: what the plan was made from. Required. */
+  epicSource?: EpicSource;
 }
 
 interface OutputSpec<T> {
@@ -42,6 +46,13 @@ export const OUTPUTS: { [K in OutputName]: OutputSpec<OutputTypes[K]> } = {
   story_review: { kind: "bare_json", check: storyReviewContract },
   intake: { kind: "bare_json", check: (text, { mayAsk }) => intakeContract(text, { mayAsk }) },
   prd_audit: { kind: "bare_json", check: prdAuditContract },
+  epics: {
+    kind: "bare_json",
+    check(text, { epicSource }) {
+      if (!epicSource) throw new Error("an epic plan cannot be checked without its source");
+      return epicPlanContract(text, epicSource);
+    },
+  },
 };
 
 /** The model stopped before finishing, so its text must not be used even if it looks complete. */

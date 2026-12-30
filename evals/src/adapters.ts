@@ -1,5 +1,6 @@
 /** promptfoo checks built on the production gates, so evals and production judge the same way. */
 import {
+  epicPlanContract, PrdSchema, type EpicSource,
   intakeContract as intakeGate, prdAuditContract, storyFindings, storyReviewContract, triageContract as triageGate, type ContractResult,
 } from "@hephaestus/core";
 
@@ -108,4 +109,28 @@ export const auditFindingTypes = (output: string, { vars }: Context) =>
     const got = r.findings.map((f) => f.type as string);
     const missing = list(vars.expected_types).filter((t) => !got.includes(t));
     return grade(missing.length === 0, missing.length ? `missing ${missing.join(", ")}; got [${got.join(", ")}]` : `found [${got.join(", ")}]`);
+  });
+
+/** As in production: a plan is checked against the PRD it was made from, or as the one epic of a brief. */
+const epicSource = ({ vars }: Context): EpicSource =>
+  vars.prd?.trim() ? { path: "prd", requirements: PrdSchema.parse(JSON.parse(vars.prd)).requirements.map((r) => r.id) } : { path: "epic" };
+
+export const epicsContract = (output: string, context: Context) => fromFindings(epicPlanContract(output, epicSource(context)).verdict.findings);
+
+/**
+ * How the requirements were grouped: the number of epics is between `min_epics` and `max_epics`, each
+ * `together` list of requirements shares one epic, and each `apart` pair does not.
+ */
+export const epicsGrouping = (output: string, context: Context) =>
+  withValue(epicPlanContract(output, epicSource(context)), (plan) => {
+    const { vars } = context;
+    const [min, max] = [Number(vars.min_epics ?? 1), Number(vars.max_epics ?? 1)];
+    const epicOf = new Map(plan.epics.flatMap((e, i) => e.requirements.map((r) => [r, i] as const)));
+    const groups = (json: string | undefined) => JSON.parse(json ?? "[]") as string[][];
+    const problems = [
+      ...(plan.epics.length < min || plan.epics.length > max ? [`${plan.epics.length} epics, expected ${min === max ? min : `${min} to ${max}`}`] : []),
+      ...groups(vars.together).filter((g) => new Set(g.map((r) => epicOf.get(r))).size > 1).map((g) => `${g.join(", ")} are not in one epic`),
+      ...groups(vars.apart).filter(([a, b]) => epicOf.get(a!) === epicOf.get(b!)).map(([a, b]) => `${a} and ${b} are in the same epic`),
+    ];
+    return fromFindings(problems);
   });

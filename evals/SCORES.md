@@ -82,6 +82,22 @@ Still weak on first drafts, as before: the existing PRD (case 06) failed Fidelit
 
 v2 has not been run on Sonnet. The analyst runs on Haiku.
 
+## Epic planner
+
+The Epic Planner is new, with no certified baseline. Its 17 cases and expected results were written on 2026-12-30, before the prompt: ten give it a PRD to group into epics, seven give it a small brief that is one epic. Checks: Contract (the production gate), Grouping (how many epics, and which requirements share one) and Grounding (judged: titles and summaries add nothing).
+
+| Date | Agent | Prompt | Model | Score | Fully correct | Cost (agent + judge) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-30 | epic-planner | first wording | claude-haiku-5-5 | 95.1% | 29/34 | $0.013 + $0.210 |
+| 2026-12-30 | epic-planner | v1 | claude-haiku-5-5 | 100.0% | 34/34 | $0.014 + $0.197 |
+| 2026-12-30 | epic-planner | v1 | claude-haiku-5-5 | 100.0% | 34/34 | $0.014 + $0.194 |
+
+The first wording passed, but only just, and it was changed before v1 was first used. It had three faults. It gave a requirement an epic of its own because a different kind of user was involved (case 10: a receptionist recording a cash payment, apart from patients paying by card), which the wording itself asked for. It called an email address and a password "sign-in details", which the PRD never says (case 08, both runs). And once it returned a second epic that was empty (case 06). v1 says a capability can involve more than one kind of user, forbids saying what something is for unless the source says so, and forbids an empty epic.
+
+Know this when reading the 100%: the rule about what something is for gives an example ("login details") close to the fault in case 08, so that case no longer tests the rule on something unseen. The second v1 run is a repeat, to check the first was not luck.
+
+In the workflow a plan that fails the gate (an empty epic, a requirement left out) is planned again with the findings. Nothing but these evals checks a title or summary for invention, and no person approves the grouping.
+
 ## End to end
 
 `pnpm eval:e2e`: the 20 requests in `evals/e2e/dataset.json`, entering at triage, three runs each. Target: 95% reach the expected end, and every run a person must decide stops for one.

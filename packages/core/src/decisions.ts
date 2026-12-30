@@ -8,7 +8,6 @@ import { findSecrets, REDACTED } from "./gates/secrets.js";
 import { storyGate } from "./gates/story.js";
 import { isAllowed, type AllowList } from "./auth.js";
 import { canonicalJson, latestPrd, prdHash, type Answer } from "./prds.js";
-import { startStories } from "./delivery.js";
 import { MAX_QUESTIONS, PrdSchema } from "./schemas.js";
 
 /** Stops caused by the factory rather than by what the request says. "Continue" fits only these. */
@@ -186,9 +185,8 @@ export async function applyDecision(db: Db, requestId: string, key: string | und
               .values({ requestId, workflowRunId: old.id, version: (draft?.version ?? 0) + 1, content: p.prd, contentSha256, ...approval })
               .returning({ id: prds.id });
       await tx.insert(requirements).values(p.prd.requirements.map((r, position) => ({ prdId: approved!.id, ref: r.id, position, text: r.text })));
-      const [brief] = await tx.update(requests).set({ status: "writing", updatedAt: now }).where(eq(requests.id, requestId)).returning();
-      // Each requirement goes to the story workflow as a request of its own.
-      await startStories(tx, brief!);
+      // A fresh run plans the epics and then starts the stories. The brief stays open for it.
+      await tx.insert(workflowRuns).values({ requestId, workflow: old.workflow, stage: "epics", status: "queued", checkpoint: { decisionId: ask.id, decidedBy } });
       await tx.update(decisionRequests).set({ consumedAt: now }).where(eq(decisionRequests.id, ask.id));
       return "applied";
     }

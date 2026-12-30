@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { config as loadEnv } from "dotenv";
-import { and, createDb, desc, eq, latestPrd, loadConfig, renderPrd, schema, submitRequest, type Db } from "@hephaestus/core";
+import { and, briefEpics, createDb, desc, eq, latestPrd, loadConfig, renderPrd, schema, submitRequest, type Db } from "@hephaestus/core";
 
 loadEnv({ path: join(dirname(fileURLToPath(import.meta.url)), "../../../.env.local"), quiet: true });
 
@@ -68,6 +68,12 @@ async function show(db: Db, id: string) {
   for (const d of drafts.filter((x) => x.approvedAt)) console.log(`\n--- Story ${d.featureIndex + 1} (draft ${d.round}, approved by the reviewer) ---\n${d.body}`);
   const prd = await latestPrd(db, id);
   if (prd) console.log(`\n--- PRD version ${prd.version} (${prd.approvedAt ? "approved by a person" : "not approved yet"}) ---\n${renderPrd(prd.content)}`);
+  for (const { epic, issue, items } of await briefEpics(db, id)) {
+    const covers = items.flatMap((i) => (i.requirement ? [i.requirement.ref] : []));
+    const stories = items.reduce((n, i) => n + i.stories.length, 0);
+    console.log(`\n--- Epic ${epic.position + 1}: ${epic.title}${issue ? ` (issue #${issue.number})` : ""} ---\n${epic.summary}`);
+    console.log(`  ${covers.length ? `covers ${covers.join(", ")} · ` : ""}${stories} ${stories === 1 ? "story" : "stories"} written`);
+  }
   if (request.status !== "needs_human") return;
   const [ask] = await db
     .select()

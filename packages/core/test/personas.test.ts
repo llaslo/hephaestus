@@ -31,6 +31,7 @@ describe("persona files", () => {
       // New in Hephaestus, with no certification baseline. The analyst is on v2 (see evals/SCORES.md).
       ["intake-analyst", 2, "intake", ["brief", "answers", "findings"], "1d04a7a0bcf78dd6f05800e0c3f033c1e5939e5b80a9e77d12efa5dd6307422a", "haiku"],
       ["requirements-auditor", 1, "prd_audit", ["brief", "prd"], "ce57b70b8ce9abd50ddd36309736c9af3595b6045f3b59da4b4675b1ce0d0495", "sonnet"],
+      ["epic-planner", 1, "epics", ["prd", "brief", "findings"], "f43a64ad159473272433753d80116e39bce8281249414ada468b2dffa4455554", "haiku"],
     ] as const;
     for (const [name, version, output, variables, hash, defaultTier] of expected) {
       const p = personas.get(name)!;
