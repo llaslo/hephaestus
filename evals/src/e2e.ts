@@ -1,13 +1,17 @@
 /**
- * Run the end-to-end eval. Costs money: about $0.45 for the full set (20 requests, three runs each).
- *   pnpm eval:e2e                              every request, three times
+ * Run the end-to-end eval. Costs money: see evals/SCORES.md for what the last full run cost
+ * (20 requests and 9 briefs, three runs each).
+ *   pnpm eval:e2e                              every request and brief, three times
  *   pnpm eval:e2e --repeat 1 --filter vague    fewer runs
+ *   pnpm eval:e2e --filter "^brief-"           only the briefs
  *   pnpm eval:e2e --tier haiku                 every agent on another tier
- *   pnpm eval:e2e --max-usd 1                  start no new run once this much is spent (default 2)
+ *   pnpm eval:e2e --max-usd 1                  start no new run once this much is spent (default 6)
  *
- * Each request goes through the production refine flow, from triage, with real agents. It uses its
- * own database (the configured one's name plus "_e2e"), so a running worker never picks these
- * requests up and their cost stays out of the real ledger.
+ * Each request goes through the production refine flow, from triage, with real agents. Each brief goes
+ * through the production intake flow on its path: a scripted person confirms the path the sizer suggests
+ * and approves the PRD as drafted, and the issues are "published" to memory, never to GitHub.
+ * It uses its own database (the configured one's name plus "_e2e"), so a running worker never picks
+ * these requests up and their cost stays out of the real ledger.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -16,10 +20,12 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import { config as loadEnv } from "dotenv";
-import { createDb, currentPrice, loadConfig, loadPersonas, sql, TIERS, type OutputName, type Persona, type Tier } from "@hephaestus/core";
+import { randomBytes } from "node:crypto";
+import { createDb, currentPrice, loadConfig, loadPersonas, signIn, sql, TIERS, type OutputName, type Persona, type Tier } from "@hephaestus/core";
+import type { IntakeDeps } from "@hephaestus/worker/flows/intake";
 import type { RefineDeps } from "@hephaestus/worker/flows/refine";
 import { MessagesRuntime } from "@hephaestus/worker/runtimes/messages";
-import { loadDataset, runCase, summarize, TARGET, type E2eResult } from "./e2e-run.js";
+import { E2E_REPO, loadDataset, runBrief, runCase, summarize, TARGET, type BriefDeps, type E2eResult } from "./e2e-run.js";
 
 const here = fileURLToPath(new URL("..", import.meta.url));
 const root = join(here, "..");
@@ -29,7 +35,7 @@ const { values } = parseArgs({
   options: {
     repeat: { type: "string", default: "3" },
     concurrency: { type: "string", default: "2" },
-    "max-usd": { type: "string", default: "2" },
+    "max-usd": { type: "string", default: "6" },
     filter: { type: "string" },
     tier: { type: "string" },
   },
@@ -67,7 +73,12 @@ for (const script of ["db:migrate", "db:seed"]) {
 }
 
 // This batch has its own spending limit, so the daily budget (shared with earlier batches today) is lifted.
-const config = loadConfig({ ...process.env, DATABASE_URL: url.href, HEPH_DAILY_BUDGET_USD: "1000000" });
+// The scripted person who answers for a brief exists only in this database, with a key made for this batch.
+const PERSON = { id: 900_000_001, login: "e2e-person" };
+const config = loadConfig({
+  ...process.env, DATABASE_URL: url.href, HEPH_DAILY_BUDGET_USD: "1000000",
+  HEPH_REPOS: E2E_REPO, HEPH_PINNED_REPOS: "", HEPH_ALLOWED_GITHUB_USERS: `${PERSON.id}:${PERSON.login}`, HEPH_APPROVAL_KEY: randomBytes(32).toString("hex"),
+});
 const db = createDb(url.href);
 const all = await loadPersonas(join(root, "factory/agents"));
 function persona<K extends OutputName>(agent: string, output: K): Persona & { output: K } {
@@ -88,6 +99,13 @@ const deps: RefineDeps = {
   },
 };
 
+const intake: IntakeDeps = {
+  ...deps,
+  personas: { analyst: persona("intake-analyst", "intake"), auditor: persona("requirements-auditor", "prd_audit"), planner: persona("epic-planner", "epics"), sizer: persona("brief-sizer", "sizing") },
+  issues: { proposeIssue: async () => { throw new Error("each run brings its own publisher"); }, addSubIssue: async () => { throw new Error("each run brings its own publisher"); } },
+};
+const briefDeps: BriefDeps = { refine: deps, intake, person: (await signIn(db, PERSON, config.HEPH_ALLOWED_GITHUB_USERS)).user };
+
 const batch = `e2e:${new Date().toISOString()}`;
 const jobs = cases.flatMap((c) => Array.from({ length: repeat }, (_, i) => ({ ...c, rep: i + 1 })));
 const results: E2eResult[] = [];
@@ -96,18 +114,19 @@ let spent = 0;
 async function worker() {
   while (next < jobs.length && spent < maxUsd) {
     const job = jobs[next++]!;
-    const r = await runCase(deps, job, batch);
+    const r = job.brief ? await runBrief(briefDeps, job, batch) : await runCase(deps, job, batch);
     results.push(r);
     spent += r.costUsd;
     const why = r.success ? "" : ` <- ${r.error ?? (r.stop ? `${r.stop.type}: ${r.stop.findings.join("; ")}` : "did not finish")}`;
-    console.log(`${r.success ? "PASS" : "FAIL"} ${r.id} r${r.rep} ${r.status}${r.stop ? ` (${r.stop.type})` : ""} $${r.costUsd.toFixed(4)}${why.slice(0, 300)}`);
+    const took = r.brief ? ` [${r.brief.path ?? "no path"}${r.brief.suggested ? `, suggested ${r.brief.suggested}` : ""}${r.brief.epics ? `, ${r.brief.epics} epic(s), ${r.brief.stories} published` : ""}${r.brief.requests.length ? `; requests: ${r.brief.requests.join(", ")}` : ""}]` : "";
+    console.log(`${r.success ? "PASS" : "FAIL"} ${r.id} r${r.rep} ${r.status}${r.stop ? ` (${r.stop.type})` : ""}${took} $${r.costUsd.toFixed(4)}${why.slice(0, 300)}`);
   }
 }
 await Promise.all(Array.from({ length: concurrency }, worker));
 results.sort((a, b) => a.id.localeCompare(b.id) || a.rep - b.rep);
 
 const s = summarize(results, jobs.length);
-const models = [...new Set(Object.values(deps.personas).map((p) => `${p.name} v${p.version}`))].join(", ");
+const models = [...new Set([...Object.values(deps.personas), ...Object.values(intake.personas)].map((p) => `${p.name} v${p.version}`))].join(", ");
 mkdirSync(join(here, "results"), { recursive: true });
 const out = join(here, "results", `e2e.${values.tier ?? "default"}.json`);
 writeFileSync(out, JSON.stringify({ batch, database: name, tier: values.tier ?? "default", prompts: models, repeat, summary: s, results }, null, 2));
@@ -115,6 +134,7 @@ writeFileSync(out, JSON.stringify({ batch, database: name, tier: values.tier ?? 
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 console.log(`\n${s.passed ? "PASS" : "FAIL"} end to end: ${s.successes}/${s.runs} = ${pct(s.rate)} reached the expected end (target ${pct(TARGET)})`);
 console.log(`  stories approved: ${s.completeSucceeded}/${s.completeRuns} (${s.completeWithQuestions} then asked a person about details left as TBD) · stopped for a person: ${s.humanStopped}/${s.humanRuns} (all must)`);
+if (s.briefRuns) console.log(`  briefs: ${s.briefSucceeded}/${s.briefRuns} reached the expected end, ${s.briefsPublished} of them published`);
 console.log(`  cost $${s.costUsd.toFixed(3)} · ${Object.entries(s.byAgent).map(([k, a]) => `${k} ${a.calls} calls $${a.costUsd.toFixed(3)}`).join(" · ")}`);
 if (s.runs < s.planned) console.log(`  stopped early: ${s.planned - s.runs} of ${s.planned} runs not started, because $${maxUsd} was spent (--max-usd)`);
 for (const p of problems) console.log(`  internal error, ${p}`);

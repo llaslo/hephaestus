@@ -98,5 +98,61 @@
     "id": "question",
     "expected": "human",
     "request": "How many active users did we have last month?"
+  },
+  {
+    "id": "brief-epic-reserve",
+    "expected": "complete",
+    "brief": "epic",
+    "request": "Library members should be able to reserve a book that is currently on loan. The reserve button is shown only for books that are on loan. When the book is returned, the member who reserved it gets an email saying it is ready to collect, and it is held for them for three days. If they do not collect it within three days, the reservation is cancelled and the book becomes available to borrow again."
+  },
+  {
+    "id": "brief-epic-messy",
+    "expected": "complete",
+    "brief": "epic",
+    "request": "from the warehouse standup -\n\nlabels again!! the leads want a reprint button on the packed-order screen. torn/smudged labels are the problem, carrier wont take them\nonly for orders from the last 30 days pls, older ones have to go through support\nben asked about reprinting a whole batch at once - NOT now, maybe later\nalso the reprint should show up in the order history so we know who did it"
+  },
+  {
+    "id": "brief-epic-bug",
+    "expected": "human",
+    "brief": "epic",
+    "request": "On the orders page, the Export button downloads an empty file whenever a date filter is on. Without a filter the file is fine. Finance noticed last week when the month-end export had no rows."
+  },
+  {
+    "id": "brief-epic-vague",
+    "expected": "human",
+    "brief": "epic",
+    "request": "Make the catalogue better."
+  },
+  {
+    "id": "brief-suggest-epic",
+    "expected": "complete",
+    "brief": "suggest",
+    "suggests": "epic",
+    "request": "Club admins want to download the members list as a CSV file, with the same columns the list shows on screen and respecting whatever search is applied."
+  },
+  {
+    "id": "brief-suggest-prd",
+    "expected": "complete",
+    "brief": "suggest",
+    "suggests": "prd",
+    "request": "Our clinic needs online booking. Patients should be able to see free appointment slots for the next four weeks and book one, and cancel an appointment up to 24 hours before it starts. Receptionists need to see the day's appointments for every doctor on one screen and mark a patient as arrived."
+  },
+  {
+    "id": "brief-prd-returns",
+    "expected": "complete",
+    "brief": "prd",
+    "request": "We need a returns process. Customers should be able to request a return from their order history within 30 days of delivery. Warehouse staff need a screen to check a returned item in and record its condition as resellable or damaged. Once an item is checked in, the refund goes back to the original payment method."
+  },
+  {
+    "id": "brief-prd-vague",
+    "expected": "human",
+    "brief": "prd",
+    "request": "Make the catalogue better. Customers and the merchandising team are both unhappy with it."
+  },
+  {
+    "id": "brief-prd-conflict",
+    "expected": "human",
+    "brief": "prd",
+    "request": "Every order must be approved by a manager before it ships, with no exceptions. Orders under $50 must ship immediately, without waiting for any approval."
   }
 ]

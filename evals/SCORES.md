@@ -127,3 +127,30 @@ Both failures are `inventory-alert-split`, on its second feature ("a weekly repo
 A first run that day scored 48.3% and is not a result: 27 of its 31 failures were the API refusing connections (429, too many at once) with four requests side by side. The eval now runs two at a time and retries a rate limit eight times. The worker itself retries twice, so a few seconds of rate limiting sends a real request to a person.
 
 The second row is the mix chosen by the Haiku comparison: triage and the story writer on Haiku, the reviewer on Sonnet. The reviewer is now 88% of the cost ($0.373 of $0.423). The one failure is again `inventory-alert-split`: the reviewer escalated the weekly report because the story fixed which week it covers. Ten of the 35 approved runs then asked a person about TBD details, up from six of 34, so the Haiku writer leaves somewhat more for a person to fill in.
+
+### With briefs (2026-12-30)
+
+`pnpm eval:e2e` now also runs 9 briefs, three runs each: four sent as one epic, three with a PRD first, and two where the sizer picks. A scripted person confirms the sizer's suggestion and approves the PRD as drafted; publishing goes to a stand-in for GitHub in memory. 87 runs in all. Same targets.
+
+| Date | Prompts | Model | Reached the expected end | Requests | Briefs | Stories approved | Stopped for a person | Cost |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-30 | triage v3, story-writer v6, story-reviewer v2, intake-analyst v2, requirements-auditor v1, epic-planner v1, brief-sizer v1 | each agent's own tier | 95.4% (83/87) | 58/60 | 25/27 | 48/51 | 35/36 | $0.896 |
+| 2026-12-30 | the same | the same | 100% (87/87) | 60/60 | 27/27 | 51/51 | 36/36 | $0.728 |
+
+Nothing changed between the two runs except how a brief is scored, so read them as two samples of the same system: 170 of 174 runs, 97.7%. The earlier bar was 98.3% (59/60) on requests alone; on requests alone these two runs are 58/60 and 60/60. The first run misses that bar and the second clears it. The spread between them is run-to-run variation, not an improvement.
+
+The first row is rescored. As first printed it was 84/87 with 36/36 stopped: `brief-prd-conflict` r1 counted as stopped because one of its requirements later stopped in triage. But the analyst had drafted a PRD for a brief that contradicts itself (it listed the contradiction as an open question) and the scripted person had approved it. The eval now fails a brief a person must decide unless the analyst asks before drafting, and the scripted person no longer approves such a PRD. That is the fourth failure in the first row and the one miss in "stopped for a person". In the workflow a person would still have seen the PRD and its open question before anything was written. It happened once in six runs of that case.
+
+The other three failures of the first run:
+
+- `bulk-price` r2 and `inventory-alert-split` r2, plain requests: the writer and reviewer disagreed for three drafts and the request went to a person. The known thin-request weakness.
+- `brief-suggest-prd` r3: the same, on one requirement of five ("A receptionist can mark a patient as arrived"). The reviewer rejected the benefit the writer inferred, three times.
+
+What the brief runs show, beyond the score:
+
+- **Most briefs with a PRD end with a question, not with issues.** Of the six PRD-path runs meant to complete in the second run, none published: each had at least one requirement whose stories left details TBD, so the brief waits for a person. That counts as reaching the expected end, as it does for requests. A PRD requirement is one line, and the writer leaves more open on one line than on a paragraph. 6 of 27 brief runs published, all on the epic path.
+- **A bug report sent as one epic stops in triage as out of scope**, 6 runs of 6. The case expects a stop, so it passes; whether bug reports belong in a brief at all is listed in the plan under "Left open".
+- **The sizer** suggested the expected path 12 times of 12.
+- **Epics per PRD**: one or two for a PRD of two to five requirements in the second run; one first-run PRD of three requirements became three epics.
+- **Cost**: the reviewer is 81% ($0.592 of $0.728). The four brief agents together cost $0.056.
+
