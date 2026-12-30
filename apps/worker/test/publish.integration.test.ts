@@ -40,6 +40,8 @@ const ONE_EPIC = [epic("Cancelling orders", "R1", "R2")];
 /** The one epic of a brief that has no PRD. */
 const THE_EPIC = epic("Cancel an order");
 const BRIEF = "Let customers cancel an order before it ships, from the order page or from the confirmation email.";
+/** For a test that publishes a brief many times over: far more database work than the default five seconds allows on a slow machine. */
+const SLOW = 60_000;
 const PROPOSED = ["factory:proposed"];
 const EPIC = ["factory:proposed", "factory:epic"];
 
@@ -266,7 +268,7 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
         expect(epics.map((e) => [e.issue?.number, e.items.flatMap((i) => i.stories.map((s) => s.issue?.number))])).toEqual([[100, [101]], [102, [103, 104]]]);
       }
     }
-  });
+  }, SLOW);
 
   it("an epic none of whose requirements has a story is not published, and an epic lists only the requirements that have one", async () => {
     const t = await setup({ epics: [epic("Reasons", "R2"), epic("Cancelling", "R1")] });
@@ -505,7 +507,7 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
         expect(t.github.attached).toBe(2);
       }
     }
-  });
+  }, SLOW);
 
   it("epic path: the epic gets its one request once, however many workers start it", async () => {
     const t = await setup({ path: "epic", text: BRIEF });
