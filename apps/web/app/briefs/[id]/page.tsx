@@ -54,7 +54,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   const { removed, answered } = await searchParams;
   const { status } = request;
   const working = status === "open";
-  const writing = status === "prd_approved";
+  const writing = status === "writing";
   const waitingOn = requirements.filter((r) => r.askId).length;
   const written = requirements.filter((r) => r.request?.status === "stories_ready").length;
   // Anything a worker will move along without a person. An answered question waits for the worker too.

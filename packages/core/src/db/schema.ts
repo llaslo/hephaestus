@@ -57,6 +57,9 @@ export const runStatusEnum = pgEnum("workflow_run_status", [
 
 export const decisionStatusEnum = pgEnum("decision_status", ["open", "decided", "withdrawn"]);
 
+export const STORY_KINDS = ["story", "epic"] as const;
+export type StoryKind = (typeof STORY_KINDS)[number];
+
 /** Mirror of a work item (GitHub issue today) the factory knows about. */
 export const stories = pgTable(
   "stories",
@@ -71,10 +74,12 @@ export const stories = pgTable(
     state: text("state").notNull().default("open"),
     approved: boolean("approved").notNull().default(false),
     storyPoints: integer("story_points"),
+    /** An epic is an issue too: the parent of its stories' issues. Nothing is ever built from one. */
+    kind: text("kind").$type<StoryKind>().notNull().default("story"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("stories_ref_uq").on(t.ref)],
+  (t) => [uniqueIndex("stories_ref_uq").on(t.ref), check("stories_kind_ck", sql`${t.kind} in ('story', 'epic')`)],
 );
 
 /** Someone who has signed in to the web app. Access is decided by the allow-list on every request. */
@@ -107,14 +112,18 @@ export const sessions = pgTable(
 
 /**
  * open: waiting for a worker, or being worked on. The run says which.
- * prd_approved: a brief whose PRD a person approved; its requirements are being turned into stories.
+ * writing: a brief whose epics are planned and whose stories are being written.
  * published: a brief whose stories are proposed issues.
  */
-export const requestStatusEnum = pgEnum("request_status", ["open", "stories_ready", "needs_human", "rejected", "prd_approved", "published"]);
+export const requestStatusEnum = pgEnum("request_status", ["open", "stories_ready", "needs_human", "rejected", "writing", "published"]);
 
 /** Which workflow a request goes through. intake: a brief becomes a PRD. refine: one request becomes stories. */
 export const REQUEST_WORKFLOWS = ["refine", "intake"] as const;
 export type RequestWorkflow = (typeof REQUEST_WORKFLOWS)[number];
+
+/** How a brief becomes stories. prd: a PRD a person approves, then epics, then stories. epic: one epic and its stories, with no PRD. */
+export const BRIEF_PATHS = ["prd", "epic"] as const;
+export type BriefPath = (typeof BRIEF_PATHS)[number];
 
 /** Something a person asked for, before it is a story. Credentials are removed before it is stored. */
 export const requests = pgTable(
@@ -129,6 +138,10 @@ export const requests = pgTable(
     /** Set on a request made from one requirement of an approved PRD: the requirement, and the brief it belongs to. */
     requirementId: uuid("requirement_id").references((): AnyPgColumn => requirements.id),
     parentRequestId: uuid("parent_request_id").references((): AnyPgColumn => requests.id),
+    /** Set on the one request made for an epic that has no PRD behind it. That request has no requirement. */
+    epicId: uuid("epic_id").references((): AnyPgColumn => epics.id),
+    /** On a brief: the path a person confirmed. Null until they have. */
+    path: text("path").$type<BriefPath>(),
     /** Where its stories will be published. */
     repo: text("repo"),
     status: requestStatusEnum("status").notNull().default("open"),
@@ -144,6 +157,9 @@ export const requests = pgTable(
     // One request per requirement, however often the fan-out runs.
     uniqueIndex("requests_requirement_uq").on(t.requirementId),
     index("requests_parent_idx").on(t.parentRequestId),
+    // An epic without a PRD gets one request, however often the fan-out runs.
+    uniqueIndex("requests_epic_uq").on(t.epicId).where(sql`epic_id is not null and requirement_id is null`),
+    check("requests_path_ck", sql`${t.path} in ('prd', 'epic')`),
   ],
 );
 
@@ -317,9 +333,33 @@ export const requirements = pgTable(
     /** Order within the PRD, from 0. */
     position: integer("position").notNull(),
     text: text("text").notNull(),
+    /** The epic it was grouped into. Null until the epics are planned. */
+    epicId: uuid("epic_id").references((): AnyPgColumn => epics.id),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("requirements_ref_uq").on(t.prdId, t.ref)],
+  (t) => [uniqueIndex("requirements_ref_uq").on(t.prdId, t.ref), index("requirements_epic_idx").on(t.epicId)],
+);
+
+/**
+ * A brief's epics: each is the parent of a handful of stories. With a PRD, an epic groups some of its
+ * requirements. Without one, the brief has a single epic.
+ */
+export const epics = pgTable(
+  "epics",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The brief. */
+    requestId: uuid("request_id").notNull().references(() => requests.id),
+    /** Order within the brief, from 0. */
+    position: integer("position").notNull(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull(),
+    plannerOperationId: uuid("planner_operation_id").references(() => operations.id),
+    /** The issue this epic was published as. */
+    storyId: uuid("story_id").references(() => stories.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("epics_position_uq").on(t.requestId, t.position)],
 );
 
 export const decisionRequests = pgTable("decision_requests", {
@@ -366,4 +406,5 @@ export type Request = typeof requests.$inferSelect;
 export type StoryDraft = typeof storyDrafts.$inferSelect;
 export type PrdVersion = typeof prds.$inferSelect;
 export type Requirement = typeof requirements.$inferSelect;
+export type Epic = typeof epics.$inferSelect;
 export type ModelPricing = typeof modelPricing.$inferSelect;

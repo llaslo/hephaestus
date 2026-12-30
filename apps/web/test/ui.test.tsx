@@ -20,7 +20,7 @@ it("shows how far a brief has come, and where it waits for a person", () => {
   expect(notes({ approvalPending: true, prd: draft })[2]).toBe("Recording your approval");
 
   const reqs = (...status: Progress["requirements"][number]["status"][]) => status.map((s) => ({ status: s, waiting: false }));
-  const writing = { status: "prd_approved" as const, prd: approved, approver: "alice" };
+  const writing = { status: "writing" as const, prd: approved, approver: "alice" };
   expect(states({ ...writing, requirements: reqs("stories_ready", "open") })).toEqual(["done", "done", "done", "current", "upcoming"]);
   expect(notes({ ...writing, requirements: reqs("stories_ready", "open") })).toEqual(["2026-12-30 14:02 UTC", "Version 2", "By alice", "1 of 2 requirements", ""]);
   const waiting = { ...writing, requirements: [{ status: "needs_human" as const, waiting: true }, ...reqs("open")] };

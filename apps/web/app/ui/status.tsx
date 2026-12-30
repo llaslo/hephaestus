@@ -10,7 +10,7 @@ type Look = [kind: Kind, icon: IconName, spin?: boolean];
 const REQUEST: Record<Request["status"], Look> = {
   open: ["info", "spinner", true],
   needs_human: ["attention", "person"],
-  prd_approved: ["info", "spinner", true],
+  writing: ["info", "spinner", true],
   published: ["success", "check-circle"],
   stories_ready: ["success", "check"],
   rejected: ["danger", "x-circle"],

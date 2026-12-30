@@ -1,7 +1,7 @@
 /** From an approved PRD to proposed issues: one story request per requirement, G2, and publishing, against a real PostgreSQL. */
 import { describe, expect, it } from "vitest";
 import {
-  advanceBriefs, allowList, briefStories, createDb, decide, eq, finishedStories, finishedStory, schema, signIn, storyMarker, submitRequest,
+  advanceBriefs, allowList, briefEpics, briefStories, createDb, decide, eq, finishedStories, finishedStory, schema, signIn, storyMarker, submitRequest,
   type AgentTask, type Config, type DecisionPayload, type Prd,
 } from "@hephaestus/core";
 import { loadTestPersonas } from "./personas.js";
@@ -115,7 +115,7 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
 
   it("approval gives each requirement a request of its own, carrying the brief's repository and removed credentials", async () => {
     const t = await setup({ text: "Customers want to cancel orders. Test login password: hunter2secret" });
-    expect(await t.status()).toBe("prd_approved");
+    expect(await t.status()).toBe("writing");
     const [brief] = await db.select().from(schema.requests).where(eq(schema.requests.id, t.id));
     expect(await t.children()).toMatchObject([R1, R2].map((body) => ({
       body, workflow: "refine", status: "open", source: "prd", repo: REPO, parentRequestId: t.id,
@@ -198,7 +198,7 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     await t.write(0, ready(R1), story("One"), APPROVE);
     await t.write(1, VAGUE);
     expect(await t.poll()).toBe(false);
-    expect(await t.status()).toBe("prd_approved");
+    expect(await t.status()).toBe("writing");
     expect((await briefStories(db, t.id)).map((i) => i.askId !== null)).toEqual([false, true]);
     // The person rewrites it, and the brief then publishes both.
     await t.answerTo((await t.children())[1]!.id, { action: "proceed", role: "customer", features: [{ feature: "Customers see the cancellation reason on the order page.", story: null }] });
@@ -264,6 +264,43 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     await Promise.all([t.poll(), t.poll()]);
     await t.poll();
     expect(await db.select({ body: schema.requests.body }).from(schema.requests).where(eq(schema.requests.parentRequestId, t.id)).orderBy(schema.requests.body)).toEqual([{ body: R1 }, { body: R2 }]);
-    expect(await t.status()).toBe("prd_approved");
+    expect(await t.status()).toBe("writing");
+  });
+
+  it("recorded epics group a PRD's requirements and their stories, in the epics' order", async () => {
+    const t = await setup();
+    expect(await briefEpics(db, t.id)).toEqual([]); // nothing plans epics yet
+    const reqs = (await briefStories(db, t.id)).map((i) => i.requirement);
+    // The second requirement is in the first epic, so the order is the epics', not the PRD's.
+    const [reasons, cancelling] = await db
+      .insert(schema.epics)
+      .values([{ requestId: t.id, position: 0, title: "Reasons", summary: "Why an order went." }, { requestId: t.id, position: 1, title: "Cancelling", summary: "Cancel an order." }])
+      .returning();
+    await db.update(schema.requirements).set({ epicId: reasons!.id }).where(eq(schema.requirements.id, reqs[1]!.id));
+    await db.update(schema.requirements).set({ epicId: cancelling!.id }).where(eq(schema.requirements.id, reqs[0]!.id));
+    await t.write(0, SPLIT, story("Cancel on the page"), APPROVE, story("Cancel by email"), APPROVE);
+    await t.write(1, VAGUE);
+
+    const grouped = await briefEpics(db, t.id);
+    expect(grouped.map((e) => [e.epic.title, e.issue, e.items.map((i) => [i.requirement?.ref, i.request?.status, i.stories.map((s) => s.feature), i.askId !== null])])).toEqual([
+      ["Reasons", null, [["R2", "needs_human", [], true]]],
+      ["Cancelling", null, [["R1", "stories_ready", ["Cancel from the order page.", "Cancel from the email."], false]]],
+    ]);
+    const mine = (await finishedStories(db, 1000)).filter((f) => f.source?.briefId === t.id);
+    expect(mine.map((f) => f.epic)).toEqual([1, 2].map(() => ({ id: cancelling!.id, title: "Cancelling", briefId: t.id })));
+    await expect(db.insert(schema.epics).values({ requestId: t.id, position: 1, title: "Again", summary: "s" })).rejects.toThrow();
+  });
+
+  it("an epic with no PRD behind it has one request of its own, and never a second", async () => {
+    const { request: brief } = await submitRequest(db, { text: "Let customers cancel an order.", source: "test", workflow: "intake", repo: REPO }, FP);
+    const [epic] = await db.insert(schema.epics).values({ requestId: brief.id, position: 0, title: "Cancel an order", summary: "Customers can cancel." }).returning();
+    expect((await briefEpics(db, brief.id)).map((e) => e.items)).toEqual([[{ requirement: null, request: null, stories: [], askId: null }]]);
+    const child = { body: brief.body, source: "epic", repo: REPO, workflow: "refine" as const, parentRequestId: brief.id, epicId: epic!.id };
+    const [made] = await db.insert(schema.requests).values(child).returning();
+    expect(await briefEpics(db, brief.id)).toMatchObject([{ epic: { id: epic!.id }, items: [{ requirement: null, request: { id: made!.id }, stories: [] }] }]);
+    await expect(db.insert(schema.requests).values(child)).rejects.toThrow();
+    expect(await briefStories(db, brief.id)).toEqual([]); // no PRD, so no requirements to trace
+    await expect(db.update(schema.requests).set({ path: "other" as never }).where(eq(schema.requests.id, brief.id))).rejects.toThrow();
+    await db.update(schema.requests).set({ path: "epic" }).where(eq(schema.requests.id, brief.id));
   });
 });
