@@ -3,7 +3,10 @@ import { notFound } from "next/navigation";
 import { decisionView, PrdSchema } from "@hephaestus/core";
 import { db } from "../../../lib/db";
 import { requireUser } from "../../../lib/session";
-import { AnswersForm } from "./answers-form";
+import { Icon } from "../../ui/icons";
+import { Breadcrumbs, Callout, PageHeader, when } from "../../ui/parts";
+import { DecisionState } from "../../ui/status";
+import { AnswersForm, Reject } from "./answers-form";
 import { DecisionForm } from "./decision-form";
 import { label } from "../labels";
 import { PrdForm } from "./prd-form";
@@ -17,42 +20,56 @@ export default async function DecisionPage({ params }: { params: Promise<{ id: s
   if (!view) notFound();
   const { ask, request, role, features, findings, prd, questions, briefId } = view;
   const brief = request.workflow === "intake";
+  const subject = brief ? "brief" : request.requirementId ? "requirement" : "request";
   const can = (action: string) => ask.options.some((o) => o.key === action);
+  const why = `Stopped because: ${label(ask.type)}`;
+  const foundTitle = prd && !prd.approvedAt ? "What the auditor found in the PRD" : "What was found";
   return (
-    <section className="narrow">
-      <p className="muted">
-        Stopped because: {label(ask.type)}
-        {briefId && <> · <Link href={`/briefs/${briefId}`}>Back to the brief</Link></>}
-      </p>
-      <h1>{ask.question}</h1>
-      {findings.length > 0 && (
-        <>
-          {prd && !prd.approvedAt && <p>What the auditor found in the PRD below:</p>}
-          <ul>{findings.map((f) => <li key={f}>{f}</li>)}</ul>
-        </>
-      )}
-      <h2>{brief ? "The brief" : request.requirementId ? "The requirement" : "The request"}</h2>
-      <blockquote>{request.body}</blockquote>
-      {ask.status !== "open" ? (
-        <p className="muted">Answered: {label(ask.decision ?? "")}{ask.decidedBy ? ` by ${ask.decidedBy}` : ""}{ask.decidedAt ? ` on ${ask.decidedAt.toISOString().slice(0, 16).replace("T", " ")}` : ""}.</p>
-      ) : can("answer") ? (
-        <AnswersForm decisionId={ask.id} briefId={request.id} questions={questions} />
-      ) : can("approve_prd") && prd ? (
-        // In the order people read it: the database returns a stored PRD with its sections reordered.
-        <PrdForm decisionId={ask.id} briefId={request.id} prd={PrdSchema.parse(prd.content)} />
-      ) : (
-        <DecisionForm
-          decisionId={ask.id}
-          briefId={briefId ?? undefined}
-          continueLabel={ask.options.find((o) => o.key === "continue")?.label}
-          canProceed={can("proceed")}
-          subject={brief ? "brief" : request.requirementId ? "requirement" : "request"}
-          role={role}
-          request={request.body}
-          // Approved stories are offered for you to keep or edit. Unapproved drafts are not: their reviewer found problems.
-          features={features.map((f) => ({ feature: f.feature, story: f.draft?.approvedAt ? f.draft.body : "" }))}
-        />
-      )}
-    </section>
+    <div className="page">
+      <Breadcrumbs trail={[{ href: "/decisions", label: "Decisions" }]} current={why} />
+      <PageHeader
+        eyebrow={<><DecisionState ask={ask} /><span>{why}</span></>}
+        title={ask.question}
+        actions={briefId && <Link className="btn" href={`/briefs/${briefId}`}>Back to the brief</Link>}
+      />
+      <div className="split">
+        <div className="split-main">
+          {ask.status !== "open" ? (
+            <Callout kind={ask.status === "withdrawn" ? undefined : "success"} icon={ask.status === "withdrawn" ? "ban" : undefined}>
+              Answered: {label(ask.decision ?? ask.status)}{ask.decidedBy ? ` by ${ask.decidedBy}` : ""}{ask.decidedAt ? ` on ${when(ask.decidedAt)} UTC` : ""}.
+            </Callout>
+          ) : can("answer") ? (
+            <AnswersForm decisionId={ask.id} briefId={request.id} questions={questions} />
+          ) : can("approve_prd") && prd ? (
+            // In the order people read it: the database returns a stored PRD with its sections reordered.
+            <PrdForm decisionId={ask.id} briefId={request.id} prd={PrdSchema.parse(prd.content)} />
+          ) : (
+            <DecisionForm
+              decisionId={ask.id}
+              briefId={briefId ?? undefined}
+              continueLabel={ask.options.find((o) => o.key === "continue")?.label}
+              canProceed={can("proceed")}
+              subject={subject}
+              role={role}
+              request={request.body}
+              // Approved stories are offered for you to keep or edit. Unapproved drafts are not: their reviewer found problems.
+              features={features.map((f) => ({ feature: f.feature, story: f.draft?.approvedAt ? f.draft.body : "" }))}
+            />
+          )}
+        </div>
+        <aside className="split-aside is-sticky">
+          {findings.length > 0 && (
+            <section className="card">
+              <div className="card-header"><h2 className="card-title">{foundTitle}<span className="count">{findings.length}</span></h2></div>
+              <div className="card-body"><ul className="findings">{findings.map((f) => <li key={f}><Icon name="alert" /><span>{f}</span></li>)}</ul></div>
+            </section>
+          )}
+          <section className="card">
+            <div className="card-header"><h2 className="card-title">The {subject}</h2></div>
+            <div className="card-body"><blockquote className="quote is-clamped" tabIndex={0}>{request.body}</blockquote></div>
+          </section>
+        </aside>
+      </div>
+    </div>
   );
 }

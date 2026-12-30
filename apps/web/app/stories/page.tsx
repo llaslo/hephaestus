@@ -2,7 +2,7 @@ import Link from "next/link";
 import { finishedStories, storyTitle } from "@hephaestus/core";
 import { db } from "../../lib/db";
 import { requireUser } from "../../lib/session";
-import { IssueLink } from "./issue-link";
+import { Badge, Empty, IssueLink, PageHeader, when } from "../ui/parts";
 
 export const dynamic = "force-dynamic";
 
@@ -12,37 +12,38 @@ export default async function StoriesPage() {
   await requireUser();
   const stories = await finishedStories(db);
   return (
-    <section>
-      <h1>Stories</h1>
-      <p className="muted">
-        Every story that passed review, newest first. A story from a brief is published as a proposed GitHub issue once all of the brief&apos;s requirements have their stories.
-        A story from a direct request stays here.
-      </p>
+    <div className="page">
+      <PageHeader
+        title="Stories"
+        desc="Every story that passed review, newest first. A story from a brief is published as a proposed GitHub issue once all of the brief's requirements have their stories. A story from a direct request stays here."
+      />
       {stories.length === 0 ? (
-        <p className="muted">No finished stories yet. Submit a <Link href="/briefs">brief</Link> to get some.</p>
+        <Empty icon="stories" title="No finished stories yet." actions={<Link className="btn btn-primary" href="/briefs/new">Submit a brief</Link>}>Submit a brief to get some.</Empty>
       ) : (
-        <table>
-          <thead>
-            <tr><th>Approved</th><th>Story</th><th>Written from</th><th>GitHub issue</th></tr>
-          </thead>
-          <tbody>
-            {stories.map(({ story, request, source, issue }) => (
-              <tr key={story.id}>
-                <td>{story.approvedAt!.toISOString().replace("T", " ").slice(0, 16)}</td>
-                <td><Link href={`/stories/${story.id}`}>{storyTitle(story)}</Link></td>
-                <td>
-                  {source ? (
-                    <>Requirement {source.ref} of <Link href={`/briefs/${source.briefId}`}>{source.prdTitle}</Link></>
-                  ) : (
-                    <span title={request.body}>Direct request: {short(request.body)}</span>
-                  )}
-                </td>
-                <td>{issue ? <IssueLink issue={issue} /> : <span className="muted">Not published</span>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr><th scope="col">Story</th><th scope="col">Written from</th><th scope="col">GitHub issue</th><th scope="col">Approved (UTC)</th></tr>
+            </thead>
+            <tbody>
+              {stories.map(({ story, request, source, issue }) => (
+                <tr key={story.id}>
+                  <td className="cell-wide"><Link className="cell-primary" href={`/stories/${story.id}`}>{storyTitle(story)}</Link></td>
+                  <td>
+                    {source ? (
+                      <><span className="ref">{source.ref}</span> of <Link href={`/briefs/${source.briefId}`}>{source.prdTitle}</Link></>
+                    ) : (
+                      <span title={request.body}>Direct request: {short(request.body)}</span>
+                    )}
+                  </td>
+                  <td>{issue ? <IssueLink issue={issue} /> : <Badge kind="outline" icon="circle">Not published</Badge>}</td>
+                  <td className="cell-time">{when(story.approvedAt!)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
-    </section>
+    </div>
   );
 }

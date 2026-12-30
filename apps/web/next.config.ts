@@ -8,6 +8,8 @@ loadEnv({ path: join(process.cwd(), "../../.env.local"), quiet: true });
 const config: NextConfig = {
   // The DB driver must run on the server only.
   serverExternalPackages: ["postgres"],
+  // The signed-in user sits at the bottom left, where the development indicator would cover them.
+  devIndicators: { position: "bottom-right" },
   headers: async () => [
     {
       source: "/:path*",

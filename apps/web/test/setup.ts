@@ -13,6 +13,8 @@ vi.mock("next/headers", () => ({
   }),
 }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => undefined }),
+  usePathname: () => "/",
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },
