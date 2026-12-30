@@ -9,7 +9,7 @@ const BASE = "http://127.0.0.1:3000";
 
 describe.skipIf(!process.env.DATABASE_URL)("sign-in (integration)", async () => {
   const { db } = await import("../lib/db");
-  const { SESSION_COOKIE, SIGN_IN_COOKIE } = await import("../lib/session");
+  const { sessionCookie, signInCookie } = await import("../lib/session");
   const login = await import("../app/auth/login/route");
   const callback = await import("../app/auth/callback/route");
   const actions = await import("../app/actions");
@@ -46,8 +46,8 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-in (integration)", async () => 
 
   it("signs in someone on the allow-list, and uses the state once", async () => {
     expect(await signIn()).toBe(`${BASE}/decisions`);
-    expect(await sessionUser(db, jar.get(SESSION_COOKIE), allowList(`${ALICE}`))).toMatchObject({ githubId: ALICE, login: "alice" });
-    expect(jar.has(SIGN_IN_COOKIE)).toBe(false);
+    expect(await sessionUser(db, jar.get(sessionCookie()), allowList(`${ALICE}`))).toMatchObject({ githubId: ALICE, login: "alice" });
+    expect(jar.has(signInCookie())).toBe(false);
   });
 
   it("refuses a different account that has taken an allowed username", async () => {
@@ -75,15 +75,38 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-in (integration)", async () => 
 
   it("signing in again ends the old session; signing out ends the new one", async () => {
     await signIn();
-    const first = jar.get(SESSION_COOKIE);
+    const first = jar.get(sessionCookie());
     await signIn();
-    const second = jar.get(SESSION_COOKIE);
+    const second = jar.get(sessionCookie());
     const allowed = allowList(`${ALICE}`);
     expect(await sessionUser(db, first, allowed)).toBeNull();
     expect(await sessionUser(db, second, allowed)).not.toBeNull();
     await expect(actions.signOutAction()).rejects.toThrow("redirect /login");
     expect(await sessionUser(db, second, allowed)).toBeNull();
-    expect(jar.has(SESSION_COOKIE)).toBe(false);
+    expect(jar.has(sessionCookie())).toBe(false);
+  });
+
+  it("over https, uses prefixed cookies and a keyed session hash", async () => {
+    const HOSTED = "https://heph.example.com";
+    const KEY = "s".repeat(32);
+    vi.stubEnv("HEPH_PUBLIC_URL", HOSTED);
+    vi.stubEnv("HEPH_SESSION_KEY", KEY);
+    const started = new URL((await login.GET()).headers.get("location")!);
+    expect([...jar.keys()]).toEqual(["__Secure-heph_sign_in"]);
+    const back = new URL(`${HOSTED}/auth/callback`);
+    back.searchParams.set("code", "c");
+    back.searchParams.set("state", started.searchParams.get("state")!);
+    expect((await callback.GET(new NextRequest(back))).headers.get("location")).toBe(`${HOSTED}/decisions`);
+    expect([...jar.keys()]).toEqual(["__Host-heph_session"]);
+    const token = jar.get("__Host-heph_session");
+    const allowed = allowList(`${ALICE}`);
+    expect(await sessionUser(db, token, allowed, KEY)).toMatchObject({ githubId: ALICE });
+    // The stored hash is useless without the key, and a session made without it is not accepted.
+    expect(await sessionUser(db, token, allowed)).toBeNull();
+    expect(await sessionUser(db, token, allowed, "t".repeat(32))).toBeNull();
+    await expect(actions.signOutAction()).rejects.toThrow("redirect /login");
+    expect(await sessionUser(db, token, allowed, KEY)).toBeNull();
+    expect(jar.size).toBe(0);
   });
 
   // Found by pattern, so a page added later without the check fails here.
@@ -95,7 +118,7 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-in (integration)", async () => 
   it.each(pages)("%s sends a visitor without a valid session to sign-in", async (_path, load) => {
     const page = (await load()).default;
     await expect(page(props)).rejects.toThrow("redirect /login");
-    jar.set(SESSION_COOKIE, "made-up");
+    jar.set(sessionCookie(), "made-up");
     await expect(page(props)).rejects.toThrow("redirect /login");
   });
 
@@ -127,7 +150,7 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-in (integration)", async () => 
     expect(id).toBeDefined();
     const { briefView } = await import("@hephaestus/core");
     const view = await briefView(db, id!);
-    const user = await sessionUser(db, jar.get(SESSION_COOKIE), allowList(`${ALICE}`));
+    const user = await sessionUser(db, jar.get(sessionCookie()), allowList(`${ALICE}`));
     expect(view!.request).toMatchObject({ workflow: "intake", source: "web", repo: "acme/shop", status: "open", submittedByUserId: user!.id });
     expect(view!.request.body).toBe("Leads need to reprint labels. Test login password: [REDACTED]");
     // Not left open for a worker that happens to be running against this database.

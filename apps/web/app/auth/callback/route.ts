@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { githubIdentity, NotAllowedError, SESSION_DAYS, signIn } from "@hephaestus/core";
 import { db } from "../../../lib/db";
 import { webEnv } from "../../../lib/env";
-import { SESSION_COOKIE, SIGN_IN_COOKIE } from "../../../lib/session";
+import { sessionCookie, signInCookie } from "../../../lib/session";
 
 /** Compares bytes: two strings of equal length can differ in bytes, and timingSafeEqual throws on that. */
 function same(a: string, b: string): boolean {
@@ -15,8 +15,8 @@ function same(a: string, b: string): boolean {
 export async function GET(req: NextRequest) {
   const env = webEnv();
   const jar = await cookies();
-  const [state, verifier] = (jar.get(SIGN_IN_COOKIE)?.value ?? "").split(".");
-  jar.delete({ name: SIGN_IN_COOKIE, path: "/auth/callback" });
+  const [state, verifier] = (jar.get(signInCookie())?.value ?? "").split(".");
+  jar.delete({ name: signInCookie(), path: "/auth/callback", secure: env.secureCookies });
   const code = req.nextUrl.searchParams.get("code");
   const returned = req.nextUrl.searchParams.get("state") ?? "";
   const fail = (error: string) => NextResponse.redirect(`${env.publicUrl}/login?error=${error}`);
@@ -30,8 +30,8 @@ export async function GET(req: NextRequest) {
       code,
       verifier,
     });
-    const { token } = await signIn(db, github, env.allowed, jar.get(SESSION_COOKIE)?.value);
-    jar.set(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: env.secureCookies, path: "/", maxAge: SESSION_DAYS * 86_400 });
+    const { token } = await signIn(db, github, env.allowed, jar.get(sessionCookie())?.value, env.sessionKey);
+    jar.set(sessionCookie(), token, { httpOnly: true, sameSite: "lax", secure: env.secureCookies, path: "/", maxAge: SESSION_DAYS * 86_400 });
     return NextResponse.redirect(`${env.publicUrl}/decisions`);
   } catch (err) {
     if (err instanceof NotAllowedError) {

@@ -1,4 +1,9 @@
 import type { NextConfig } from "next";
+import { config as loadEnv } from "dotenv";
+import { join } from "node:path";
+
+// The same file lib/db.ts reads; this one runs first, when the server starts.
+loadEnv({ path: join(process.cwd(), "../../.env.local"), quiet: true });
 
 const config: NextConfig = {
   // The DB driver must run on the server only.
@@ -13,6 +18,9 @@ const config: NextConfig = {
         { key: "X-Content-Type-Options", value: "nosniff" },
         // Not "no-referrer": that blanks the Origin header Next.js checks on every form.
         { key: "Referrer-Policy", value: "same-origin" },
+        // Once hosted, a browser that has been here must never come back over plain http, where the session cookie is not sent
+        // and a sign-in could be intercepted. Not sent for an address on this machine, which has no certificate.
+        ...((process.env.HEPH_PUBLIC_URL ?? "").startsWith("https://") ? [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] : []),
       ],
     },
   ],

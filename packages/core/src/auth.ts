@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { and, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "./db/client.js";
 import { sessions, users, type User } from "./db/schema.js";
 
@@ -24,18 +24,26 @@ export function allowList(raw: string | undefined): AllowList {
 
 export const isAllowed = (allowed: AllowList, githubId: number) => allowed.has(githubId);
 
-const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+/**
+ * What is stored for a session cookie. With a key (HEPH_SESSION_KEY), someone who can write to the database
+ * cannot add a row that matches a cookie of their own making. Without one it is a plain hash, which is
+ * enough while the app is reachable only from this machine.
+ */
+const tokenHash = (token: string, key: string | undefined) =>
+  key ? createHmac("sha256", key).update(token).digest("hex") : createHash("sha256").update(token).digest("hex");
 const randomToken = () => randomBytes(32).toString("base64url");
 
 /**
  * Record a sign-in and start a session. Returns the value for the session cookie.
  * `previousToken` is the session this browser already had, if any: it ends here.
+ * Sessions that have expired or ended are deleted on the way, so the table holds only live ones.
  */
 export async function signIn(
   db: Db,
   github: { id: number; login: string; name?: string | null },
   allowed: AllowList,
   previousToken?: string,
+  sessionKey?: string,
 ) {
   if (!isAllowed(allowed, github.id)) throw new NotAllowedError(github);
   const [user] = await db
@@ -43,10 +51,11 @@ export async function signIn(
     .values({ githubId: github.id, login: github.login, name: github.name ?? null })
     .onConflictDoUpdate({ target: users.githubId, set: { login: github.login, name: github.name ?? null, lastSignedInAt: new Date() } })
     .returning();
-  await signOut(db, previousToken);
+  await signOut(db, previousToken, sessionKey);
+  await deleteDeadSessions(db);
   const token = randomToken();
   await db.insert(sessions).values({
-    tokenSha256: sha256(token),
+    tokenSha256: tokenHash(token, sessionKey),
     userId: user!.id,
     expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000),
   });
@@ -61,18 +70,24 @@ export class NotAllowedError extends Error {
 }
 
 /** The signed-in user, or null. Checks the allow-list it is given, so a session does not outlive its owner's place on it. */
-export async function sessionUser(db: Db, token: string | undefined, allowed: AllowList): Promise<User | null> {
+export async function sessionUser(db: Db, token: string | undefined, allowed: AllowList, sessionKey?: string): Promise<User | null> {
   if (!token) return null;
   const [row] = await db
     .select({ user: users })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.tokenSha256, sha256(token)), isNull(sessions.endedAt), gt(sessions.expiresAt, sql`now()`)));
+    .where(and(eq(sessions.tokenSha256, tokenHash(token, sessionKey)), isNull(sessions.endedAt), gt(sessions.expiresAt, sql`now()`)));
   return row && isAllowed(allowed, row.user.githubId) ? row.user : null;
 }
 
-export async function signOut(db: Db, token: string | undefined): Promise<void> {
-  if (token) await db.update(sessions).set({ endedAt: new Date() }).where(eq(sessions.tokenSha256, sha256(token)));
+export async function signOut(db: Db, token: string | undefined, sessionKey?: string): Promise<void> {
+  if (token) await db.update(sessions).set({ endedAt: new Date() }).where(eq(sessions.tokenSha256, tokenHash(token, sessionKey)));
+}
+
+/** Remove sessions that can no longer sign anyone in. Returns how many. */
+export async function deleteDeadSessions(db: Db): Promise<number> {
+  const gone = await db.delete(sessions).where(or(isNotNull(sessions.endedAt), lt(sessions.expiresAt, sql`now()`))).returning({ id: sessions.id });
+  return gone.length;
 }
 
 /** The values for GitHub's web sign-in with PKCE. Keep `state` and `verifier` in a short-lived cookie. */

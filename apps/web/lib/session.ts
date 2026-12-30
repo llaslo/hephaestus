@@ -5,11 +5,16 @@ import { sessionUser, type User } from "@hephaestus/core";
 import { db } from "./db";
 import { webEnv } from "./env";
 
-export const SESSION_COOKIE = "heph_session";
-export const SIGN_IN_COOKIE = "heph_sign_in";
+/**
+ * Cookie names. Over https they carry a prefix that makes the browser refuse one set without Secure:
+ * `__Host-` also ties the session cookie to this exact host and to the whole site, so a sibling subdomain
+ * cannot plant one. The sign-in cookie is limited to the callback path, which `__Host-` does not allow.
+ */
+export const sessionCookie = () => (webEnv().secureCookies ? "__Host-heph_session" : "heph_session");
+export const signInCookie = () => (webEnv().secureCookies ? "__Secure-heph_sign_in" : "heph_sign_in");
 
 export async function currentUser(): Promise<User | null> {
-  return sessionUser(db, (await cookies()).get(SESSION_COOKIE)?.value, webEnv().allowed);
+  return sessionUser(db, (await cookies()).get(sessionCookie())?.value, webEnv().allowed, webEnv().sessionKey);
 }
 
 /** For every page and every action: drawing a page is not a security check, so actions call this too. */
