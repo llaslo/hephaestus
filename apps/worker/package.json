@@ -12,6 +12,10 @@
       "types": "./dist/flows/refine.d.ts",
       "default": "./dist/flows/refine.js"
     },
+    "./flows/intake": {
+      "types": "./dist/flows/intake.d.ts",
+      "default": "./dist/flows/intake.js"
+    },
     "./runtimes/messages": {
       "types": "./dist/runtimes/messages.d.ts",
       "default": "./dist/runtimes/messages.js"

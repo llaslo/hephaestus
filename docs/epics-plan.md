@@ -1,6 +1,6 @@
 # Epics plan
 
-Status: planned on 2026-12-30. PRs 1 to 4 are done; PR 5 is next. Written to be picked up cold.
+Status: planned on 2026-12-30. All five PRs are done, the last on 2026-12-30. What is still open is listed under "Left open" at the end.
 
 ## Goal
 
@@ -124,6 +124,18 @@ Each one leaves `main` working, has tests, and is checked in a browser where it 
 | 3 | The epic path: planner in brief mode (same suite, more cases), the single child request, publishing, the brief page without a PRD. Reached with `pnpm request --brief --epic` until PR 4. | A small brief becomes one epic issue with story sub-issues and no PRD. A vague one stops for a person as a direct request does today. |
 | 4 | Choosing the path: `brief-sizer` with its eval suite, the `path` decision and its form, the stepper for both paths. Remove the `--epic` shortcut or keep it as an override (open question 4). | Suite at 95% or higher. A brief stops once for the path; either answer leads down the right flow. |
 | 5 | End-to-end eval cases for both paths, stories pages showing epics, README, and the plan's status updated. | End-to-end score recorded in `evals/SCORES.md`, at or above the current 98.3%. |
+
+## Left open
+
+Written when PR 5 was done, 2026-12-30.
+
+- **Open question 5 was never confirmed.** As built: `pnpm request "..."` makes a plain request with no epic, and it is not published. Only briefs get epics.
+- **A one-epic brief is never rejected by the factory** (the owner's rule, 2026-12-30: nobody should have to start over). As built: the brief always gets its epic. If its request stops, the person can correct it and continue from there. The brief ends as rejected only when a person presses "Reject the request", and then it is not asked a second time.
+- **"Suggest one for me" is the form's default.** The owner asked for the person to be able to pick; which choice is preselected was mine.
+- **One-story epics.** Still seen on the PRD path (see Risks). No eval case or prompt change was made for it.
+- **Bug reports stay out** (decided by the owner, 2026-12-30). A bug report sent as one epic stops in triage as out of scope, every time in the end-to-end eval, and that stays. The sizer's prompt still says a bug report is small enough to be one epic; it only decides the path, and triage stops it after.
+- **Terse requirements.** A requirement of one line often ends with a question to a person (details left TBD), and now and then the writer and reviewer disagree for three drafts and the request goes to a person. This is the same weakness plain requests have; a brief with several requirements meets it more often. See "End to end" in `evals/SCORES.md`.
+- **The end-to-end score** is recorded in `evals/SCORES.md`. Read it there, with its failures, against the "at or above 98.3%" line in the table above.
 
 ## Risks
 

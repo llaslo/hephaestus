@@ -72,7 +72,7 @@ pnpm request --file /path/to/brief.txt --repo owner/name
 pnpm request --show <id>          # progress, cost, finished stories, or the question it stopped on
 ```
 
-Triage routes the request. Each feature then gets a story, which a reviewer approves or sends back, up to three drafts. The workflow stops and asks a person when only a person can decide, when a story leaves details as TBD, and when a draft, retry or budget limit is reached. Only stories that come from a brief's approved PRD are published as GitHub issues. Every finished story, published or not, can be read at http://127.0.0.1:3000/stories.
+Triage routes the request. Each feature then gets a story, which a reviewer approves or sends back, up to three drafts. The workflow stops and asks a person when only a person can decide, when a story leaves details as TBD, and when a draft, retry or budget limit is reached. Only stories that come from a brief are published as GitHub issues. Every finished story, published or not, can be read at http://127.0.0.1:3000/stories, with the epic it belongs to.
 
 ### Submit a brief, and choose its path
 
@@ -97,11 +97,15 @@ Every PRD stops for a person. On the approval page you can edit any section, the
 
 ### From an approved PRD to proposed issues
 
-Approving a PRD starts a story request for each requirement. Each goes through the same triage, writing and review as a request you submit yourself, and stops for a person in the same cases. The brief's page shows each requirement's progress and links to any question waiting for you.
+Approving a PRD first has the Epic Planner group its requirements into epics: requirements about the same capability share one, and each requirement is in exactly one. Nobody approves the grouping, since it only decides how the issues are organised; the brief's page shows it. Then a story request starts for each requirement. Each goes through the same triage, writing and review as a request you submit yourself, and stops for a person in the same cases. The brief's page shows each requirement's progress and links to any question waiting for you.
 
-When every requirement has finished, the worker checks that each one has at least one approved story (gate G2). If one has none, for example because you rejected it, publishing stops and asks whether to publish the others without it. Each story then becomes a GitHub issue in the brief's repository, labelled `factory:proposed`, with a footer naming its requirement and PRD.
+When every requirement has finished, the worker checks that each one has at least one approved story (gate G2). If one has none, for example because you rejected it, publishing stops and asks whether to publish the others without it. Each epic then becomes a GitHub issue in the brief's repository, labelled `factory:proposed` and `factory:epic`, and each story becomes an issue labelled `factory:proposed`, attached to its epic as a sub-issue, with a footer naming its requirement, PRD and epic.
 
-The factory never applies `factory:approved`: a person swaps the label on GitHub, and only then does an agent work on the issue. Publishing is safe to repeat. Each issue carries a hidden marker, and the worker looks for it among the issues the App has opened before creating one, so a crash or a retry does not create a second issue.
+### From a small brief to one epic
+
+On the one-epic path there is no PRD and nothing to approve before the stories. The Epic Planner names the epic, and the brief's own text goes through triage, writing and review as one request. It stops for a person in the same cases as a request you submit yourself: when the brief is vague or contradicts itself, when it is a bug report or a question rather than a request for new behaviour, and when a story leaves details as TBD. If you reject it there, the brief is rejected. Otherwise the epic is published as one issue with its stories as sub-issues.
+
+The factory never applies `factory:approved`: a person swaps the label on GitHub, and only then does an agent work on a story's issue. Nothing is ever built from an epic: the worker skips any issue labelled `factory:epic`, even one that also carries `factory:approved`. Publishing is safe to repeat. Each issue carries a hidden marker, and the worker looks for it among the issues the App has opened before creating one, so a crash or a retry does not create a second issue.
 
 ### Answer questions in the Decision Inbox
 
@@ -165,15 +169,16 @@ pnpm eval --concurrency 4        # requests side by side (default 2)
 
 Each case runs twice through the production prompt builder, runtime and gates, then a Sonnet judge scores what code cannot check. An agent needs 95% to use a model. Run the suite before changing a prompt, a model or a gate. Cases are in `evals/cases`; record scores in `evals/SCORES.md`. Full results go to `evals/results`, which git ignores. Evals are not recorded in the ledger and do not count toward its budgets.
 
-The end-to-end eval sends whole requests through the production workflow, starting at triage, with real agents:
+The end-to-end eval sends whole requests and briefs through the production workflow with real agents:
 
 ```bash
-pnpm eval:e2e                              # 20 requests, three runs each, about $0.45
+pnpm eval:e2e                              # 20 requests and 9 briefs, three runs each, about $0.90
 pnpm eval:e2e --repeat 1 --filter vague    # fewer runs
+pnpm eval:e2e --filter "^brief-"           # only the briefs
 pnpm eval:e2e --tier haiku                 # every agent on another tier
 ```
 
-A run succeeds when it ends where `evals/e2e/dataset.json` expects: every story approved by the reviewer, or stopped for a person to decide. Approved stories that leave details as TBD, which the workflow asks a person to fill in, count as approved and are reported separately. It passes when 95% of runs succeed and every run that needs a person's decision stops for one. It uses its own database, named after yours with `_e2e` added, so a running worker never picks these requests up. It starts no new run once `--max-usd` (default 2) is spent.
+A run succeeds when it ends where `evals/e2e/dataset.json` expects: every story approved by the reviewer, or stopped for a person to decide. Approved stories that leave details as TBD, which the workflow asks a person to fill in, count as approved and are reported separately. A brief goes through the brief workflow, with a scripted person who confirms the path the sizer suggests and approves the PRD as drafted, and publishes to a stand-in for GitHub that lives in memory. A brief succeeds when its stories are published under an epic with none left outside one, or when it stops only for a person to fill in details. A brief a person must decide succeeds when it stops before anything is written: with a PRD, when the analyst asks its questions instead of drafting; as one epic, when its request stops. It passes when 95% of runs succeed and every run that needs a person's decision stops for one. It uses its own database, named after yours with `_e2e` added, so a running worker never picks these requests up. It starts no new run once `--max-usd` (default 6) is spent.
 
 ## Notes
 
