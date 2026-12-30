@@ -91,7 +91,7 @@ export const users = pgTable(
   (t) => [uniqueIndex("users_github_id_uq").on(t.githubId)],
 );
 
-/** A signed-in browser. Only a hash of the cookie is stored, so a copy of this table signs no one in. */
+/** A signed-in browser. Only a hash of the cookie is stored (keyed with HEPH_SESSION_KEY when that is set), so a copy of this table signs no one in. */
 export const sessions = pgTable(
   "sessions",
   {

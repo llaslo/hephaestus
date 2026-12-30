@@ -1,7 +1,7 @@
 /** Sign-in sessions and human decisions, then the workflow resuming from them, against a real PostgreSQL. */
 import { describe, expect, it } from "vitest";
 import {
-  allowList, applyDecision, createDb, decide, decisionView, eq, finishedStories, schema, sessionUser, signIn, signOut, sql, submitRequest,
+  allowList, applyDecision, createDb, decide, deleteDeadSessions, decisionView, eq, finishedStories, schema, sessionUser, signIn, signOut, sql, submitRequest,
   type AgentTask, type Config, type DecisionPayload,
 } from "@hephaestus/core";
 import { loadTestPersonas } from "./personas.js";
@@ -94,6 +94,23 @@ describe.skipIf(!url)("sign-in and decisions (integration)", async () => {
       const { token } = await signIn(db, { id: ALICE, login: "alice" }, allowed, old.token);
       expect(await Promise.all([old.token, elsewhere.token, token].map(async (t) => (await sessionUser(db, t, allowed)) !== null))).toEqual([false, true, true]);
     });
+  });
+
+  it("a sign-in deletes sessions that have ended or expired, and keeps live ones", async () => {
+    const id = githubId++;
+    const only = allowList(`${id}:carol`);
+    const carol = () => signIn(db, { id, login: "carol" }, only);
+    const ended = await carol();
+    const rows = () => db.select().from(schema.sessions).where(eq(schema.sessions.userId, ended.user.id));
+    await signOut(db, ended.token);
+    const expired = await carol(); // this sign-in already deletes the ended one
+    await db.update(schema.sessions).set({ expiresAt: sql`now() - interval '1 second'` }).where(eq(schema.sessions.userId, ended.user.id));
+    const live = await carol();
+    expect(await rows()).toHaveLength(1);
+    const next = await carol();
+    expect(await rows()).toHaveLength(2);
+    expect(await Promise.all([ended, expired, live, next].map(async (s) => (await sessionUser(db, s.token, only)) !== null))).toEqual([false, false, true, true]);
+    expect(await deleteDeadSessions(db)).toBeGreaterThanOrEqual(0);
   });
 
   it("proceed: a person's rewrite replaces triage, and the run resumes from it", async () => {

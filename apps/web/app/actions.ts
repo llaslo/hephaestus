@@ -4,12 +4,14 @@ import { redirect } from "next/navigation";
 import { decide, DecisionError, RequestError, signOut, submitRequest } from "@hephaestus/core";
 import { db } from "../lib/db";
 import { webEnv } from "../lib/env";
-import { requireUser, SESSION_COOKIE } from "../lib/session";
+import { requireUser, sessionCookie } from "../lib/session";
 
 export async function signOutAction() {
   const jar = await cookies();
-  await signOut(db, jar.get(SESSION_COOKIE)?.value);
-  jar.delete(SESSION_COOKIE);
+  const env = webEnv();
+  await signOut(db, jar.get(sessionCookie())?.value, env.sessionKey);
+  // A prefixed cookie is only removed by a Set-Cookie that is itself Secure.
+  jar.delete({ name: sessionCookie(), path: "/", secure: env.secureCookies });
   redirect("/login");
 }
 

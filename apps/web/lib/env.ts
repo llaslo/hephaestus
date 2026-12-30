@@ -15,9 +15,16 @@ function publicUrlFrom(raw: string | undefined): string {
 /** .env.local is read once, when the server starts: restart it to apply a change, including to the allow-list. */
 export function webEnv() {
   const publicUrl = publicUrlFrom(process.env.HEPH_PUBLIC_URL);
+  const secureCookies = publicUrl.startsWith("https://");
+  const sessionKey = process.env.HEPH_SESSION_KEY || undefined;
+  if (sessionKey !== undefined && sessionKey.length < 32) throw new Error("HEPH_SESSION_KEY must be at least 32 characters");
+  // Off this machine, a database that someone else can write to must not be enough to sign in.
+  if (secureCookies && !sessionKey) throw new Error("HEPH_SESSION_KEY must be set when HEPH_PUBLIC_URL is an https:// address");
   return {
     publicUrl,
-    secureCookies: publicUrl.startsWith("https://"),
+    secureCookies,
+    /** Keys the stored hash of each session cookie. Changing it signs everyone out. */
+    sessionKey,
     clientId: process.env.GITHUB_APP_CLIENT_ID ?? "",
     clientSecret: process.env.GITHUB_APP_CLIENT_SECRET ?? "",
     allowed: allowList(process.env.HEPH_ALLOWED_GITHUB_USERS),

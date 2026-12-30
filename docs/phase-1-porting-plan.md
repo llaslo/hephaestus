@@ -56,10 +56,12 @@ Choosing a host, deployment, GitHub webhooks and multi-tenant access are separat
 From the security review of sign-in (GitHub PR 7). None of these is needed while the app is reachable only from `127.0.0.1`.
 
 - [ ] Keep the allow-list in the database, or add a command to revoke access, so removing someone needs no restart.
-- [ ] Protect against someone with write access to the database: key the session hashes with a secret, and allow only one run per decision so an old answer cannot be replayed.
+- [ ] Protect against someone with write access to the database:
+  - [x] Key the session hashes with a secret (`HEPH_SESSION_KEY`, required over https).
+  - [ ] Allow only one run per decision, so an old answer cannot be replayed.
 - [ ] Limit how often one client can try to sign in or submit an answer.
-- [ ] Use a `__Host-` session cookie and send `Strict-Transport-Security`.
-- [ ] Delete expired sessions.
+- [x] Use a `__Host-` session cookie and send `Strict-Transport-Security`. Both apply when `HEPH_PUBLIC_URL` is https.
+- [x] Delete expired sessions. Each sign-in deletes the expired and ended ones.
 - [ ] Check how the host's proxy sets `x-forwarded-host`, which Next.js trusts when it checks where a form came from.
 - [ ] Review the GitHub App's settings, and repeat the security review against the hosted setup.
 
