@@ -8,38 +8,77 @@ function inline(text: string): ReactNode[] {
 }
 
 const ITEM = /^\s*(?:[-*]|\d+\.)\s+/;
+const SCENARIO = /^\s*\**Scenario:\**\s*/i;
+const STEP = /^\s*(?:[-*]\s+)?\**(Given|When|Then|And|But)\**\b[:,]?\s*(.*)$/i;
+
+/** A scenario: its name, then its steps with the keywords in a column of their own. A line that is no step keeps its place. */
+function Scenario({ name, steps }: { name: string; steps: string[] }) {
+  return (
+    <section className="scenario">
+      <div className="scenario-name"><span className="scenario-kicker">Scenario</span>{inline(name.replaceAll("**", ""))}</div>
+      <ol className="scenario-steps">
+        {steps.map((line, i) => {
+          const step = STEP.exec(line);
+          const word = step?.[1] ?? "";
+          return (
+            <li key={i}>
+              <span className={`kw${/^(and|but)$/i.test(word) ? " kw-cont" : ""}`}>{word && word[0]!.toUpperCase() + word.slice(1).toLowerCase()}</span>
+              <span className="step-text">{inline(step ? step[2]! : line.replace(ITEM, ""))}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
 
 /**
- * A story's Markdown as a person reads it: headings, lists and paragraphs, which is all the story format uses.
- * Lines inside a paragraph stay on their own lines, so Given, When and Then read as steps.
+ * A story's Markdown as a person reads it: headings, lists, paragraphs and scenarios, which is all the story format uses.
+ * Lines inside a paragraph stay on their own lines.
  */
 export function StoryBody({ markdown }: { markdown: string }) {
-  const blocks: ReactNode[] = [];
+  // Blocks first: runs of lines between blank lines and headings, with a list kept apart from plain text.
+  const groups: ({ heading: number; text: string } | { lines: string[] })[] = [];
   let lines: string[] = [];
   const flush = () => {
-    if (!lines.length) return;
-    const key = blocks.length;
-    if (lines.every((l) => ITEM.test(l))) blocks.push(<ul key={key}>{lines.map((l, i) => <li key={i}>{inline(l.replace(ITEM, ""))}</li>)}</ul>);
-    else {
-      // A scenario's name stands out from its steps.
-      const shown = lines.map((l, i) => [/^\**Scenario:/.test(l.trim()) ? <strong key={i}>{inline(l.replaceAll("**", ""))}</strong> : inline(l), i < lines.length - 1 ? "\n" : ""]);
-      blocks.push(<p key={key}>{shown}</p>);
-    }
+    if (lines.length) groups.push({ lines });
     lines = [];
   };
   for (const line of markdown.trim().split("\n")) {
     const heading = /^(#{1,4})\s+(.+)$/.exec(line);
     if (heading) {
       flush();
-      const text = inline(heading[2]!);
-      blocks.push(heading[1]!.length === 1 ? <h1 key={blocks.length}>{text}</h1> : heading[1]!.length === 2 ? <h3 key={blocks.length}>{text}</h3> : <h4 key={blocks.length}>{text}</h4>);
+      groups.push({ heading: heading[1]!.length, text: heading[2]! });
     } else if (line.trim() === "") flush();
     else {
-      // A list ends where plain text starts, and the other way round.
-      if (lines.length && ITEM.test(line) !== ITEM.test(lines[0]!)) flush();
+      // A scenario's name starts a block of its own; a list ends where plain text starts, and the other way round.
+      if (lines.length && (SCENARIO.test(line) || (!SCENARIO.test(lines[0]!) && ITEM.test(line) !== ITEM.test(lines[0]!)))) flush();
       lines.push(line);
     }
   }
   flush();
-  return <div className="story">{blocks}</div>;
+
+  const blocks: ReactNode[] = [];
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i]!;
+    const key = blocks.length;
+    if ("heading" in g) {
+      const text = inline(g.text);
+      blocks.push(g.heading === 1 ? <h1 key={key}>{text}</h1> : g.heading === 2 ? <h3 key={key}>{text}</h3> : <h4 key={key}>{text}</h4>);
+    } else if (SCENARIO.test(g.lines[0]!)) {
+      let steps = g.lines.slice(1);
+      // Steps written as a list after a blank line still belong to the scenario named just before them.
+      const next = groups[i + 1];
+      if (!steps.length && next && "lines" in next && next.lines.every((l) => ITEM.test(l))) {
+        steps = next.lines;
+        i++;
+      }
+      blocks.push(<Scenario key={key} name={g.lines[0]!.replace(SCENARIO, "")} steps={steps} />);
+    } else if (g.lines.every((l) => ITEM.test(l))) {
+      blocks.push(<ul key={key}>{g.lines.map((l, j) => <li key={j}>{inline(l.replace(ITEM, ""))}</li>)}</ul>);
+    } else {
+      blocks.push(<p key={key}>{inline(g.lines.join("\n"))}</p>);
+    }
+  }
+  return <article className="story">{blocks}</article>;
 }

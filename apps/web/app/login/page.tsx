@@ -1,6 +1,9 @@
 import { redirect } from "next/navigation";
 import { currentUser } from "../../lib/session";
 import { webEnv } from "../../lib/env";
+import { BrandMark } from "../ui/icons";
+import { Callout } from "../ui/parts";
+import { ThemeSwitch } from "../ui/shell";
 
 export const dynamic = "force-dynamic";
 
@@ -15,11 +18,15 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { error } = await searchParams;
   const setUp = Boolean(webEnv().clientId && webEnv().clientSecret);
   return (
-    <section className="narrow">
-      <h1>Sign in</h1>
-      <p className="muted">Hephaestus uses your GitHub account. Only people on its allow-list can sign in.</p>
-      {error && <p className="error">{Object.hasOwn(ERRORS, error) ? ERRORS[error] : ERRORS.failed}</p>}
-      {setUp ? <a className="button" href="/auth/login">Sign in with GitHub</a> : <p className="error">{ERRORS.setup}</p>}
-    </section>
+    <div className="auth">
+      <div className="auth-theme"><ThemeSwitch /></div>
+      <main className="auth-card">
+        <div className="auth-brand"><BrandMark /> Hephaestus</div>
+        <h1 className="auth-title">Sign in</h1>
+        <p className="auth-desc">Hephaestus uses your GitHub account. Only people on its allow-list can sign in.</p>
+        {error && <Callout kind="error">{Object.hasOwn(ERRORS, error) ? ERRORS[error] : ERRORS.failed}</Callout>}
+        {setUp ? <a className="btn btn-primary" href="/auth/login">Sign in with GitHub</a> : <Callout kind="error">{ERRORS.setup}</Callout>}
+      </main>
+    </div>
   );
 }
