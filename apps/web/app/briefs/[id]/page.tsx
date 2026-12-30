@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { briefView } from "@hephaestus/core";
+import { briefView, storyTitle } from "@hephaestus/core";
 import { db } from "../../../lib/db";
 import { requireUser } from "../../../lib/session";
 import { PrdView } from "../prd-view";
@@ -9,7 +9,6 @@ import { STATUS } from "../status";
 export const dynamic = "force-dynamic";
 
 const when = (d: Date) => d.toISOString().slice(0, 16).replace("T", " ");
-const storyTitle = (body: string) => /^#\s+(.+)$/m.exec(body)?.[1] ?? "Untitled story";
 
 /** Where one requirement's request stands. */
 const REQUIREMENT_STATUS: Record<string, string> = {
@@ -106,7 +105,8 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
                     {stories.length === 0 && <span className="muted">—</span>}
                     {stories.map((s) => (
                       <div key={s.id}>
-                        {s.issue ? <a href={`https://github.com/${s.issue.repo}/issues/${s.issue.number}`}>#{s.issue.number} {s.issue.title}</a> : storyTitle(s.body)}
+                        <Link href={`/stories/${s.id}`}>{storyTitle(s)}</Link>
+                        {s.issue && <> (<a href={`https://github.com/${s.issue.repo}/issues/${s.issue.number}`}>#{s.issue.number}</a>)</>}
                       </div>
                     ))}
                   </td>

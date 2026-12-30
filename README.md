@@ -72,7 +72,7 @@ pnpm request --file /path/to/brief.txt --repo owner/name
 pnpm request --show <id>          # progress, cost, finished stories, or the question it stopped on
 ```
 
-Triage routes the request. Each feature then gets a story, which a reviewer approves or sends back, up to three drafts. The workflow stops and asks a person when only a person can decide, when a story leaves details as TBD, and when a draft, retry or budget limit is reached. Only stories that come from a brief's approved PRD are published as GitHub issues.
+Triage routes the request. Each feature then gets a story, which a reviewer approves or sends back, up to three drafts. The workflow stops and asks a person when only a person can decide, when a story leaves details as TBD, and when a draft, retry or budget limit is reached. Only stories that come from a brief's approved PRD are published as GitHub issues. Every finished story, published or not, can be read at http://127.0.0.1:3000/stories.
 
 ### Turn a brief into a PRD
 

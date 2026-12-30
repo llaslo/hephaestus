@@ -19,6 +19,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           {user && (
             <>
               <Link href="/briefs">Briefs</Link>
+              <Link href="/stories">Stories</Link>
               <Link href="/decisions">Decisions</Link>
               <Link href="/">Ledger</Link>
               <span className="spacer" />

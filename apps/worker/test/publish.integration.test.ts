@@ -1,7 +1,7 @@
 /** From an approved PRD to proposed issues: one story request per requirement, G2, and publishing, against a real PostgreSQL. */
 import { describe, expect, it } from "vitest";
 import {
-  advanceBriefs, allowList, briefStories, createDb, decide, eq, schema, signIn, storyMarker, submitRequest,
+  advanceBriefs, allowList, briefStories, createDb, decide, eq, finishedStories, finishedStory, schema, signIn, storyMarker, submitRequest,
   type AgentTask, type Config, type DecisionPayload, type Prd,
 } from "@hephaestus/core";
 import { loadTestPersonas } from "./personas.js";
@@ -134,6 +134,11 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     await t.write(0, SPLIT, story("Cancel on the page"), APPROVE, story("Cancel by email"), APPROVE);
     expect(await t.poll()).toBe(false); // R2 is not finished
     expect(t.github.issues).toEqual([]);
+    // R1's stories are finished and can be read before anything is published.
+    const mine = async () => (await finishedStories(db, 1000)).filter((f) => f.source?.briefId === t.id).reverse();
+    expect((await mine()).map((f) => [f.source!.ref, f.source!.prdTitle, f.story.feature, f.issue])).toEqual([
+      ["R1", "Order cancellation", "Cancel from the order page.", null], ["R1", "Order cancellation", "Cancel from the email.", null],
+    ]);
     await t.write(1, ready(R2), story("See the reason"), APPROVE);
     t.calls.length = 0;
     expect(await t.poll()).toBe(true);
@@ -156,6 +161,10 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
       ["R1", [[`github:${REPO}#100`, false, ["factory:proposed"]], [`github:${REPO}#101`, false, ["factory:proposed"]]]],
       ["R2", [[`github:${REPO}#102`, false, ["factory:proposed"]]]],
     ]);
+    expect((await mine()).map((f) => [f.source!.ref, f.issue?.number]).sort()).toEqual([["R1", 100], ["R1", 101], ["R2", 102]]);
+    const one = (await mine()).find((f) => f.issue?.number === 102)!;
+    expect(await finishedStory(db, one.story.id)).toMatchObject({ story: { id: one.story.id }, request: { body: R2 }, issue: { number: 102 }, approvedBy: null });
+    expect(await finishedStory(db, "not-an-id")).toBeNull();
     expect(await t.poll()).toBe(false); // finished: nothing more is published
     expect(t.github.calls).toBe(3);
   });

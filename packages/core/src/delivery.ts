@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./db/client.js";
-import { decisionRequests, prds, requests, requirements, stories, storyDrafts, workflowRuns, type Request, type Requirement, type Story, type StoryDraft } from "./db/schema.js";
+import { decisionRequests, prds, requests, requirements, stories, storyDrafts, users, workflowRuns, type Request, type Requirement, type Story, type StoryDraft } from "./db/schema.js";
 
 type Tx = Pick<Db, "select" | "insert" | "update">;
 
@@ -128,3 +129,62 @@ export function storyIssue(story: Pick<StoryDraft, "body" | "feature" | "request
     marker,
   };
 }
+
+/** A story that passed review and whose request has finished, with where it came from and what became of it. */
+export interface FinishedStory {
+  story: StoryDraft;
+  /** The request it was written from: one requirement of a PRD, or something a person asked for directly. */
+  request: Request;
+  /** Set when the request was one requirement of a brief's approved PRD. */
+  source: { briefId: string; prdTitle: string; ref: string } | null;
+  /** The issue it was published as, if it has been. */
+  issue: Story | null;
+  /** The person who approved it, when that was not the reviewer. */
+  approvedBy: string | null;
+}
+
+const isId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+/**
+ * Finished stories, newest first; or the one with this id. Only the run that finished counts:
+ * earlier runs of a request hold drafts it replaced or copied.
+ */
+async function finished(db: Db, opts: { id?: string; limit: number }): Promise<FinishedStory[]> {
+  const brief = alias(requests, "brief");
+  const rows = await db
+    .select({ story: storyDrafts, request: requests, issue: stories, ref: requirements.ref, briefId: brief.id, prd: prds.content, approvedBy: users.login })
+    .from(storyDrafts)
+    .innerJoin(requests, eq(requests.id, storyDrafts.requestId))
+    .innerJoin(workflowRuns, eq(workflowRuns.id, storyDrafts.workflowRunId))
+    .leftJoin(stories, eq(stories.id, storyDrafts.storyId))
+    .leftJoin(requirements, eq(requirements.id, requests.requirementId))
+    .leftJoin(brief, eq(brief.id, requests.parentRequestId))
+    .leftJoin(prds, eq(prds.id, requirements.prdId))
+    .leftJoin(users, eq(users.id, storyDrafts.approvedByUserId))
+    .where(
+      and(
+        isNotNull(storyDrafts.approvedAt),
+        eq(requests.status, "stories_ready"),
+        eq(workflowRuns.status, "succeeded"),
+        opts.id ? eq(storyDrafts.id, opts.id) : undefined,
+      ),
+    )
+    .orderBy(desc(storyDrafts.approvedAt), asc(storyDrafts.featureIndex))
+    .limit(opts.limit);
+  return rows.map((r) => ({
+    story: r.story,
+    request: r.request,
+    source: r.briefId && r.ref && r.prd ? { briefId: r.briefId, prdTitle: r.prd.title, ref: r.ref } : null,
+    issue: r.issue,
+    approvedBy: r.approvedBy,
+  }));
+}
+
+export const finishedStories = (db: Db, limit = 200): Promise<FinishedStory[]> => finished(db, { limit });
+
+export async function finishedStory(db: Db, id: string): Promise<FinishedStory | null> {
+  return isId(id) ? ((await finished(db, { id, limit: 1 }))[0] ?? null) : null;
+}
+
+/** A story's title: its first heading, or the feature it was written for. */
+export const storyTitle = (story: Pick<StoryDraft, "body" | "feature">): string => /^#\s+(.+)$/m.exec(story.body)?.[1]?.trim() ?? story.feature;
