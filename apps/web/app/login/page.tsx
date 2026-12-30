@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { currentUser } from "../../lib/session";
 import { webEnv } from "../../lib/env";
-import { BrandMark } from "../ui/icons";
+import { BrandMark, GitHubMark } from "../ui/icons";
 import { Callout } from "../ui/parts";
 import { ThemeSwitch } from "../ui/shell";
 
@@ -25,7 +25,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <h1 className="auth-title">Sign in</h1>
         <p className="auth-desc">Hephaestus uses your GitHub account. Only people on its allow-list can sign in.</p>
         {error && <Callout kind="error">{Object.hasOwn(ERRORS, error) ? ERRORS[error] : ERRORS.failed}</Callout>}
-        {setUp ? <a className="btn btn-primary" href="/auth/login">Sign in with GitHub</a> : <Callout kind="error">{ERRORS.setup}</Callout>}
+        {setUp ? <a className="btn btn-primary" href="/auth/login"><GitHubMark />Sign in with GitHub</a> : <Callout kind="error">{ERRORS.setup}</Callout>}
       </main>
     </div>
   );
