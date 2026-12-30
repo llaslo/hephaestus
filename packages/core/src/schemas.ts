@@ -123,6 +123,26 @@ export const PrdAuditSchema = z.discriminatedUnion("verdict", [
 ]);
 export type PrdAudit = z.infer<typeof PrdAuditSchema>;
 
+export const EPIC_TITLE_MAX = 120;
+
+/**
+ * A brief's epics. With a PRD, each epic groups some of its requirements by their IDs. Without one,
+ * there is a single epic and `requirements` is empty. gates/epics.ts checks which of the two it is.
+ */
+export const EpicPlanSchema = z.object({
+  epics: z
+    .array(
+      z.object({
+        title: text.max(EPIC_TITLE_MAX),
+        summary: text.max(1000),
+        requirements: z.array(z.string().regex(/^R[1-9]\d*$/, "must look like R1")).max(30),
+      }),
+    )
+    .min(1)
+    .max(30),
+});
+export type EpicPlan = z.infer<typeof EpicPlanSchema>;
+
 /**
  * Agents return their structured result as the LAST ```json fenced block in their final message.
  * Returns null when no block is found or the JSON does not parse.

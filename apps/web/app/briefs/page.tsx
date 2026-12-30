@@ -14,7 +14,7 @@ const SubmitLink = () => <Link className="btn btn-primary" href="/briefs/new"><I
 export default async function BriefsPage() {
   await requireUser();
   const briefs = await briefList(db);
-  const moving = briefs.some(({ request }) => request.status === "open" || request.status === "prd_approved");
+  const moving = briefs.some(({ request }) => request.status === "open" || request.status === "writing");
   return (
     <div className="page">
       <PageHeader

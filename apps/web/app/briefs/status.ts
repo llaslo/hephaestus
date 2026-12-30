@@ -4,7 +4,7 @@ import type { Request } from "@hephaestus/core";
 export const STATUS: Record<Request["status"], string> = {
   open: "Agents are working on it",
   needs_human: "Waiting for a person",
-  prd_approved: "Stories are being written",
+  writing: "Stories are being written",
   published: "Published as proposed issues",
   stories_ready: "Stories ready",
   rejected: "Rejected",

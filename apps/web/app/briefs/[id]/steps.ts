@@ -49,7 +49,7 @@ export function briefSteps(p: Progress): Step[] {
       return { label: "PRD approved", state, note: state === "waiting" ? person : state === "current" ? working : state === "done" ? `By ${p.approver ?? "a person"}` : "" };
     })(),
     (() => {
-      const state = pick(status === "prd_approved" && waitingOn > 0, status === "prd_approved", allFinished || status === "published" || publishing);
+      const state = pick(status === "writing" && waitingOn > 0, status === "writing", allFinished || status === "published" || publishing);
       return { label: "Stories written", state, note: state === "waiting" ? `${waitingOn} waiting for a person` : state === "upcoming" ? "" : count };
     })(),
     (() => {

@@ -186,7 +186,7 @@ export async function applyDecision(db: Db, requestId: string, key: string | und
               .values({ requestId, workflowRunId: old.id, version: (draft?.version ?? 0) + 1, content: p.prd, contentSha256, ...approval })
               .returning({ id: prds.id });
       await tx.insert(requirements).values(p.prd.requirements.map((r, position) => ({ prdId: approved!.id, ref: r.id, position, text: r.text })));
-      const [brief] = await tx.update(requests).set({ status: "prd_approved", updatedAt: now }).where(eq(requests.id, requestId)).returning();
+      const [brief] = await tx.update(requests).set({ status: "writing", updatedAt: now }).where(eq(requests.id, requestId)).returning();
       // Each requirement goes to the story workflow as a request of its own.
       await startStories(tx, brief!);
       await tx.update(decisionRequests).set({ consumedAt: now }).where(eq(decisionRequests.id, ask.id));

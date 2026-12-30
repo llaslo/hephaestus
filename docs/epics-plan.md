@@ -1,6 +1,6 @@
 # Epics plan
 
-Status: planned on 2026-12-30, not started. Written to be picked up cold.
+Status: planned on 2026-12-30. PR 1 is done; PR 2 is next. Written to be picked up cold.
 
 ## Goal
 
@@ -73,7 +73,7 @@ In `packages/core/src/gates/`, returning a `GateVerdict` like the others. PRD pa
 - `requirements.epic_id`: nullable, set when the planner has grouped the PRD's requirements.
 - `requests.epic_id`: nullable. Set on the epic path's single child request, which has no requirement. Unique where not null and `requirement_id` is null, so an epic never gets a second child.
 - `requests.path`: `'prd' | 'epic'`, null until a person has confirmed it.
-- `request_status`: add `writing` ("epics are planned and stories are being written"), used by both paths. `prd_approved` stays in the enum, since PostgreSQL cannot drop a value, but nothing sets it any more. Migrate any existing `prd_approved` rows to `writing`.
+- `request_status`: add `writing` ("epics are planned and stories are being written"), used by both paths. It replaces `prd_approved`: the migration rebuilds the enum without it and moves any existing `prd_approved` rows to `writing`. (As built in PR 1. A value added to an enum cannot be used in the same transaction, and migrations run in one, so adding `writing` and keeping `prd_approved` could not have moved the rows.)
 - `stories.kind`: `'story' | 'epic'`, default `'story'`. The `stories` table mirrors issues, and an epic is now one.
 
 The local database was reset on 2026-12-30, so there is no real data to migrate. Write the migration to be correct anyway.

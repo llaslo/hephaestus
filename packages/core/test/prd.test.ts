@@ -79,7 +79,7 @@ describe("PRD audit contract", () => {
 });
 
 describe("G2 and publishing", async () => {
-  const { loadConfig, storyIssue, storyMarker, traceGate } = await import("../src/index.js");
+  const { EpicPlanSchema, epicIssue, epicMarker, epicsGate, loadConfig, storyIssue, storyMarker, traceGate } = await import("../src/index.js");
 
   it("G2 passes only when every requirement has a story, and says what happened to one that has none", () => {
     expect(traceGate([{ ref: "R1", stories: 2 }, { ref: "R2", stories: 1 }])).toEqual({ gate: "G2-trace", passed: true, findings: [] });
@@ -98,6 +98,68 @@ describe("G2 and publishing", async () => {
     expect(issue.marker).toBe("<!-- hephaestus:story:req-1:2 -->");
     // A story without a heading keeps all its text, and is titled by what was asked for.
     expect(storyIssue({ ...draft, body: "As a lead..." }, { prdTitle: "Labels", ref: "R1" })).toMatchObject({ title: "Reprint." });
+  });
+
+  it("a story's issue names its epic, and its requirement when there is a PRD", () => {
+    const draft = { body: "# Reprint a label\n\nAs a lead...\n", feature: "Reprint.", requestId: "req-1", featureIndex: 0 };
+    expect(storyIssue(draft, { prdTitle: "Labels", ref: "R1", epicTitle: "Reprinting" }).body).toContain(
+      'Proposed by Hephaestus from requirement R1 of the PRD "Labels", in the epic "Reprinting". Nothing is built from it until a person approves it.',
+    );
+    expect(storyIssue(draft, { epicTitle: "Reprinting" }).body).toContain('Proposed by Hephaestus for the epic "Reprinting". Nothing is built from it until a person approves it.');
+  });
+
+  it("an epic becomes an issue with its summary, the requirements it covers, and a marker to find it by", () => {
+    const epic = { id: "epic-1", title: "Reprinting", summary: "Leads can reprint labels.\n" };
+    const issue = epicIssue(epic, { prdTitle: "Labels", requirements: [{ ref: "R1", text: "Reprint a label." }, { ref: "R3", text: "Log each reprint." }] });
+    expect(issue).toEqual({
+      title: "Reprinting",
+      marker: "<!-- hephaestus:epic:epic-1 -->",
+      body:
+        'Leads can reprint labels.\n\n## Requirements\n- **R1** Reprint a label.\n- **R3** Log each reprint.\n\n---\n' +
+        'Proposed by Hephaestus from the PRD "Labels". This is an epic: its stories are its sub-issues. Nothing is built from an epic, only from a story a person approves.\n' +
+        epicMarker("epic-1"),
+    });
+    // Without a PRD there are no requirements to list.
+    const alone = epicIssue(epic, null).body;
+    expect(alone).not.toContain("## Requirements");
+    expect(alone).toContain("Proposed by Hephaestus from a brief.");
+  });
+
+  it("the epics gate wants every requirement of the PRD in exactly one epic", () => {
+    const source = { path: "prd" as const, requirements: ["R1", "R2", "R3"] };
+    const epic = (title: string, ...requirements: string[]) => ({ title, summary: "s", requirements });
+    expect(epicsGate({ epics: [epic("A", "R1", "R3"), epic("B", "R2")] }, source)).toEqual({ gate: "G1-epics", passed: true, findings: [] });
+    expect(epicsGate({ epics: [epic("A", "R1", "R2", "R3")] }, source).passed).toBe(true); // one epic for a small PRD is fine
+    expect(epicsGate({ epics: [epic("A", "R1", "R2"), epic("a ", "R2", "R2", "R4"), epic("C")] }, source).findings).toEqual([
+      "epic 2 has the same title as epic 1: give each epic its own",
+      "R2 is in epic 1 and epic 2: put each requirement in exactly one epic",
+      "epic 2 lists R2 twice",
+      "epic 2 lists R4, which the PRD does not have",
+      "epic 3 has no requirements: every epic covers at least one",
+      "R3 is in no epic: put each requirement in exactly one epic",
+    ]);
+    expect(epicsGate({ epics: [] }, source).passed).toBe(false);
+    expect(epicsGate({ epics: [epic("x".repeat(121), "R1", "R2", "R3")] }, source).findings).toEqual(["epic 1 has a title of 121 characters: the limit is 120"]);
+  });
+
+  it("the epics gate wants exactly one epic, with no requirements, when there is no PRD", () => {
+    const epic = (title: string, ...requirements: string[]) => ({ title, summary: "s", requirements });
+    expect(epicsGate({ epics: [epic("A")] }, { path: "epic" })).toEqual({ gate: "G1-epics", passed: true, findings: [] });
+    expect(epicsGate({ epics: [epic("A"), epic("B", "R1")] }, { path: "epic" }).findings).toEqual([
+      "there are 2 epics: a brief without a PRD is exactly one epic",
+      "epic 2 lists requirements, and there is no PRD: leave requirements empty",
+    ]);
+  });
+
+  it("an epic plan needs a title and a summary for each epic, and requirement IDs that look like one", () => {
+    const plan = (over: object) => EpicPlanSchema.safeParse({ epics: [{ title: "A", summary: "s", requirements: ["R1"], ...over }] }).success;
+    expect(plan({})).toBe(true);
+    expect(plan({ requirements: [] })).toBe(true);
+    expect(plan({ title: " " })).toBe(false);
+    expect(plan({ summary: "" })).toBe(false);
+    expect(plan({ requirements: ["1"] })).toBe(false);
+    expect(plan({ title: "x".repeat(121) })).toBe(false);
+    expect(EpicPlanSchema.safeParse({ epics: [] }).success).toBe(false);
   });
 
   it("refuses to start when proposed issues would carry the approved label", () => {

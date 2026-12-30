@@ -116,7 +116,7 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     expect(await t.status()).toBe("open");
     expect((await t.prds())[0]!.approvedAt).toBeNull(); // the worker approves, after checking the signature
     await t.go();
-    expect(await t.status()).toBe("prd_approved");
+    expect(await t.status()).toBe("writing");
     const ask = await t.ask();
     expect(await t.prds()).toMatchObject([{ version: 1, approvedAt: expect.any(Date), approvedByUserId: user.id, approvalDecisionId: ask.id, writerOperationId: expect.any(String) }]);
     expect(await t.requirements()).toEqual(prd().requirements.map((r) => ({ ref: r.id, text: r.text })));
@@ -127,7 +127,7 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     expect(t.calls).toHaveLength(2);
     expect((await t.runs()).map((r) => r.status)).toEqual(["blocked"]);
     expect(await briefView(db, t.id)).toMatchObject({ prd: { version: 1 }, approver: { login: "alice" }, ask: null, costUsd: 0.014, requirements: [{ requirement: { ref: "R1" } }, { requirement: { ref: "R2" } }] });
-    expect((await briefList(db)).find((b) => b.request.id === t.id)).toMatchObject({ title: "Reprint labels", request: { status: "prd_approved" } });
+    expect((await briefList(db)).find((b) => b.request.id === t.id)).toMatchObject({ title: "Reprint labels", request: { status: "writing" } });
   });
 
   it("approve with edits: the person's version is a new one, and it is what gets approved", async () => {
@@ -199,7 +199,7 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     expect(view).toMatchObject({ prd: { version: MAX_PRD_DRAFTS }, findings: ["invention: R2 is not in the brief"] });
     await t.answer({ action: "approve_prd", prd: prd("Fixed", { requirements: [prd().requirements[0]!] }) });
     await t.go();
-    expect(await t.status()).toBe("prd_approved");
+    expect(await t.status()).toBe("writing");
     expect((await t.prds()).at(-1)).toMatchObject({ version: MAX_PRD_DRAFTS + 1, content: { title: "Fixed" }, approvedAt: expect.any(Date) });
   });
 
@@ -250,7 +250,7 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     // The question asked again can still be answered.
     await t.answer({ action: "approve_prd", prd: prd() });
     await t.go();
-    expect(await t.status()).toBe("prd_approved");
+    expect(await t.status()).toBe("writing");
   });
 
   it("refuses an approval whose author left the allow-list before it was applied", async () => {
