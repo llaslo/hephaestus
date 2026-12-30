@@ -1,4 +1,7 @@
-/** From an approved PRD to proposed issues: epics, one story request per requirement, G2, and publishing, against a real PostgreSQL. */
+/**
+ * From an approved PRD to proposed issues: epics, one story request per requirement, G2, and publishing.
+ * And the epic path: a brief with no PRD, as one epic. Against a real PostgreSQL.
+ */
 import { describe, expect, it } from "vitest";
 import {
   advanceBriefs, allowList, briefEpics, briefStories, createDb, decide, epicMarker, eq, finishedStories, finishedStory, schema, signIn, storyMarker, submitRequest,
@@ -34,6 +37,9 @@ const APPROVE = JSON.stringify({ verdict: "approve", findings: [] });
 const epic = (title: string, ...requirements: string[]) => ({ title, summary: `About ${title.toLowerCase()}.`, requirements });
 /** One epic for both requirements, unless a test plans otherwise. */
 const ONE_EPIC = [epic("Cancelling orders", "R1", "R2")];
+/** The one epic of a brief that has no PRD. */
+const THE_EPIC = epic("Cancel an order");
+const BRIEF = "Let customers cancel an order before it ships, from the order page or from the confirmation email.";
 const PROPOSED = ["factory:proposed"];
 const EPIC = ["factory:proposed", "factory:epic"];
 
@@ -44,8 +50,8 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
   const allowed = allowList(`${githubId}:alice`);
   const person = () => signIn(db, { id: githubId, login: "alice" }, allowed);
 
-  /** A brief whose PRD a person has approved and whose epics are planned. */
-  async function setup(opts: { text?: string; epics?: ReturnType<typeof epic>[] } = {}) {
+  /** A brief whose PRD a person has approved and whose epics are planned. With `path: "epic"`: a brief with no PRD, named as one epic. */
+  async function setup(opts: { text?: string; epics?: ReturnType<typeof epic>[]; path?: "epic"; plans?: string[] } = {}) {
     const replies: string[] = [];
     const calls: AgentTask[] = [];
     /** GitHub, as far as publishing goes: issues found again by their marker, and sub-issues attached once. */
@@ -107,23 +113,28 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     };
     const refine: RefineDeps = { ...base, personas: { triage: all.get("triage"), writer: all.get("story-writer"), reviewer: all.get("story-reviewer") } as RefineDeps["personas"] };
 
-    const { request } = await submitRequest(db, { text: opts.text ?? "Customers want to cancel orders.", source: "test", workflow: "intake", repo: REPO }, FP);
+    const { request } = await submitRequest(db, { text: opts.text ?? "Customers want to cancel orders.", source: "test", workflow: "intake", repo: REPO, path: opts.path }, FP);
     const id = request.id;
     const answerTo = async (requestId: string, payload: DecisionPayload) => {
       const ask = (await db.select().from(schema.decisionRequests).where(eq(schema.decisionRequests.requestId, requestId)).orderBy(schema.decisionRequests.createdAt)).at(-1)!;
       return decide(db, { decisionId: ask.id, user: (await person()).user, payload, key: KEY, allowed });
     };
-    replies.push(JSON.stringify({ action: "draft", prd: PRD }), APPROVE);
-    await runIntake(intake, id);
-    await answerTo(id, { action: "approve_prd", prd: PRD });
-    replies.push(JSON.stringify({ epics: opts.epics ?? ONE_EPIC }));
+    if (opts.path !== "epic") {
+      replies.push(JSON.stringify({ action: "draft", prd: PRD }), APPROVE);
+      await runIntake(intake, id);
+      await answerTo(id, { action: "approve_prd", prd: PRD });
+    }
+    const planned = calls.length;
+    replies.push(...(opts.plans ?? [JSON.stringify({ epics: opts.epics ?? (opts.path === "epic" ? [THE_EPIC] : ONE_EPIC) })]));
     await runIntake(intake, id);
     expect(replies).toEqual([]);
+    const planning = calls.slice(planned);
     calls.length = 0;
 
-    const children = async () => (await briefStories(db, id)).map((i) => i.request!);
+    const children = async () =>
+      opts.path === "epic" ? (await briefEpics(db, id)).flatMap((e) => e.items.map((i) => i.request!)) : (await briefStories(db, id)).map((i) => i.request!);
     return {
-      id, calls, github, intake, answerTo, children,
+      id, calls, planning, github, intake, answerTo, children,
       status: async () => (await db.select().from(schema.requests).where(eq(schema.requests.id, id)))[0]!.status,
       ask: async () => (await db.select().from(schema.decisionRequests).where(eq(schema.decisionRequests.requestId, id)).orderBy(schema.decisionRequests.createdAt)).at(-1)!,
       /** Run one requirement's request through the story workflow with these agent replies. */
@@ -383,5 +394,125 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     expect(await briefStories(db, brief.id)).toEqual([]); // no PRD, so no requirements to trace
     await expect(db.update(schema.requests).set({ path: "other" as never }).where(eq(schema.requests.id, brief.id))).rejects.toThrow();
     await db.update(schema.requests).set({ path: "epic" }).where(eq(schema.requests.id, brief.id));
+  });
+
+  it("epic path: a brief is named as one epic and its own text becomes one request, with no PRD and no approval", async () => {
+    const t = await setup({ path: "epic", text: `${BRIEF} Test login password: hunter2secret` });
+    expect(await t.status()).toBe("writing");
+    // One agent call, to the planner, which is given the brief and no PRD.
+    expect(t.planning.map((c) => c.persona)).toEqual(["epic-planner"]);
+    expect(t.planning[0]!.prompt).toContain(BRIEF);
+    expect(await db.select().from(schema.prds).where(eq(schema.prds.requestId, t.id))).toEqual([]);
+    expect(await db.select().from(schema.decisionRequests).where(eq(schema.decisionRequests.requestId, t.id))).toEqual([]);
+    const [brief] = await db.select().from(schema.requests).where(eq(schema.requests.id, t.id));
+    const [{ epic: named }] = await briefEpics(db, t.id) as [Awaited<ReturnType<typeof briefEpics>>[number]];
+    expect(named).toMatchObject({ position: 0, title: "Cancel an order", summary: "About cancel an order." });
+    expect(await t.children()).toMatchObject([{
+      body: brief!.body, workflow: "refine", status: "open", source: "epic", repo: REPO, parentRequestId: t.id, epicId: named.id, requirementId: null,
+      secretFingerprints: brief!.secretFingerprints, secretKeyId: brief!.secretKeyId,
+    }]);
+    expect(brief!.secretFingerprints).toHaveLength(1);
+    // Triage sees the brief as it would see a direct request.
+    await t.write(0, SPLIT, story("Cancel on the page"), APPROVE, story("Cancel by email"), APPROVE);
+    expect(t.calls[0]!.prompt).toContain(BRIEF);
+    expect(t.calls[0]!.prompt).not.toContain("hunter2secret");
+  });
+
+  it("epic path: publishes the epic as one issue with its stories as sub-issues, and says it came from a brief", async () => {
+    const t = await setup({ path: "epic", text: BRIEF });
+    expect(await t.poll()).toBe(false); // the request is not finished
+    await t.write(0, SPLIT, story("Cancel on the page"), APPROVE, story("Cancel by email"), APPROVE);
+    t.calls.length = 0;
+    expect(await t.poll()).toBe(true);
+    expect(await t.status()).toBe("published");
+    expect(t.calls).toEqual([]); // publishing uses no agent
+    expect(t.github.issues.map((i) => [i.number, i.title, i.labels, i.parent])).toEqual([
+      [100, "Cancel an order", EPIC, undefined], [101, "Cancel on the page", PROPOSED, 100], [102, "Cancel by email", PROPOSED, 100],
+    ]);
+    const [only] = await briefEpics(db, t.id);
+    expect(t.github.issues[0]!.body).toBe(
+      "About cancel an order.\n\n---\n" +
+      "Proposed by Hephaestus from a brief. This is an epic: its stories are its sub-issues. Nothing is built from an epic, only from a story a person approves.\n" +
+      epicMarker(only!.epic.id),
+    );
+    const [child] = await t.children();
+    expect(t.github.issues[1]!.body).toContain('Proposed by Hephaestus for the epic "Cancel an order". Nothing is built from it until a person approves it.');
+    expect(t.github.issues[2]!.body.endsWith(storyMarker(child!.id, 1))).toBe(true);
+    expect(only).toMatchObject({ issue: { ref: `github:${REPO}#100`, kind: "epic", approved: false }, items: [{ requirement: null, stories: [{ issue: { number: 101, kind: "story" } }, { issue: { number: 102 } }] }] });
+    // A finished story names its epic and brief, and no requirement.
+    const mine = (await finishedStories(db, 1000)).filter((f) => f.epic?.briefId === t.id);
+    expect(mine.map((f) => [f.source, f.epic?.title, f.issue?.number]).sort()).toEqual([[null, "Cancel an order", 101], [null, "Cancel an order", 102]]);
+    expect(await t.poll()).toBe(false); // finished: nothing more is published
+    expect([t.github.calls, t.github.attached]).toEqual([3, 2]);
+  });
+
+  it("epic path: a plan that is not exactly one epic is planned again with what was wrong", async () => {
+    const two = JSON.stringify({ epics: [epic("Cancel on the page"), epic("Cancel by email")] });
+    const listed = JSON.stringify({ epics: [epic("Cancel an order", "R1")] });
+    const t = await setup({ path: "epic", text: BRIEF, plans: [two, listed, JSON.stringify({ epics: [THE_EPIC] })] });
+    expect(t.planning).toHaveLength(3);
+    expect(t.planning[1]!.prompt).toContain("there are 2 epics: a brief without a PRD is exactly one epic");
+    expect(t.planning[2]!.prompt).toContain("epic 1 lists requirements, and there is no PRD: leave requirements empty");
+    expect((await briefEpics(db, t.id)).map((e) => e.epic.title)).toEqual(["Cancel an order"]);
+    expect(await t.status()).toBe("writing");
+  });
+
+  it("epic path: a vague brief stops for a person as a direct request does, and rejecting it rejects the brief", async () => {
+    const t = await setup({ path: "epic", text: "Make cancelling better." });
+    await t.write(0, VAGUE);
+    expect(await t.poll()).toBe(false);
+    expect(await t.status()).toBe("writing");
+    const [child] = await t.children();
+    expect(child!.status).toBe("needs_human");
+    expect((await briefEpics(db, t.id))[0]!.items.map((i) => i.askId !== null)).toEqual([true]);
+    await t.answerTo(child!.id, { action: "reject", note: "" });
+    expect(await t.poll()).toBe(true);
+    // The person has already decided: the brief is not held for a second answer.
+    expect(await t.status()).toBe("rejected");
+    expect(await db.select().from(schema.decisionRequests).where(eq(schema.decisionRequests.requestId, t.id))).toEqual([]);
+    expect(t.github.calls).toBe(0);
+    expect(await t.poll()).toBe(false);
+  });
+
+  it("epic path: a person can say what a vague brief means, and it is then published", async () => {
+    const t = await setup({ path: "epic", text: "Make cancelling better." });
+    await t.write(0, VAGUE);
+    await t.answerTo((await t.children())[0]!.id, { action: "proceed", role: "customer", features: [{ feature: "Customers cancel an order from the order page.", story: null }] });
+    await t.write(0, story("Cancel on the page"), APPROVE);
+    expect(await t.poll()).toBe(true);
+    expect(await t.status()).toBe("published");
+    expect(t.github.tree()).toEqual([[100, "Cancel an order", [101]]]);
+  });
+
+  it("epic path: a failure at any point of publishing never makes a second epic, a second story or a second link", async () => {
+    // Every call to GitHub fails once, before or after it did its work: 1 epic and 2 stories are 3 issues and 2 links.
+    for (const point of ["failAfterCreating", "failBeforeAttaching", "failAfterAttaching"] as const) {
+      for (let at = 0; at < (point === "failAfterCreating" ? 3 : 2); at++) {
+        const t = await setup({ path: "epic", text: BRIEF });
+        await t.write(0, SPLIT, story("Cancel on the page"), APPROVE, story("Cancel by email"), APPROVE);
+        const name = point === "failAfterCreating" ? "proposeIssue" : "addSubIssue";
+        const real = t.intake.issues[name].bind(t.intake.issues) as (...args: unknown[]) => Promise<unknown>;
+        let seen = 0;
+        (t.intake.issues as unknown as Record<string, unknown>)[name] = (...args: unknown[]) => {
+          if (seen++ === at) t.github[point] = 1;
+          return real(...args);
+        };
+        await t.poll();
+        expect(await t.status(), `${point} ${at}`).toBe("open");
+        await t.poll();
+        expect(await t.status(), `${point} ${at}`).toBe("published");
+        expect(t.github.tree(), `${point} ${at}`).toEqual([[100, "Cancel an order", [101, 102]]]);
+        expect(t.github.attached).toBe(2);
+      }
+    }
+  });
+
+  it("epic path: the epic gets its one request once, however many workers start it", async () => {
+    const t = await setup({ path: "epic", text: BRIEF });
+    await db.delete(schema.requests).where(eq(schema.requests.parentRequestId, t.id));
+    await Promise.all([t.poll(), t.poll(), t.poll()]);
+    expect(await db.select({ body: schema.requests.body }).from(schema.requests).where(eq(schema.requests.parentRequestId, t.id))).toEqual([{ body: BRIEF }]);
+    expect(await t.status()).toBe("writing");
+    await expect(submitRequest(db, { text: "x", source: "test", path: "epic" }, FP)).rejects.toThrow("only a brief has a path");
   });
 });

@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { briefSteps, type Progress } from "../app/briefs/[id]/steps";
 import { StoryBody } from "../app/stories/story-body";
 
-const base: Progress = { status: "open", submitted: "2026-12-30 14:02", prd: null, approver: null, ask: null, approvalPending: false, epics: 0, requirements: [] };
+const base: Progress = { path: null, status: "open", submitted: "2026-12-30 14:02", prd: null, approver: null, ask: null, approvalPending: false, epics: 0, requirements: [], stories: 0 };
 const draft = { version: 1, approved: false, audited: true };
 const approved = { version: 2, approved: true, audited: true };
 const states = (p: Partial<Progress>) => briefSteps({ ...base, ...p }).map((s) => s.state);
@@ -42,6 +42,22 @@ it("marks the step a brief was rejected at, and a question of another kind where
   expect(states({ status: "rejected" })).toEqual(["done", "rejected", "upcoming", "upcoming", "upcoming"]);
   expect(states({ status: "rejected", prd: draft })).toEqual(["done", "done", "rejected", "upcoming", "upcoming"]);
   expect(states({ status: "needs_human", ask: "budget", prd: draft })).toEqual(["done", "done", "waiting", "upcoming", "upcoming"]);
+});
+
+it("a brief without a PRD has three steps, and waits where its one request waits", () => {
+  const epic = (p: Partial<Progress>) => briefSteps({ ...base, path: "epic", ...p }).map((s) => [s.label, s.state, s.note]);
+  const one = (status: Progress["requirements"][number]["status"], waiting = false) => ({ epics: 1, requirements: [{ status, waiting }] });
+  const sent = ["Brief submitted", "done", "2026-12-30 14:02 UTC"];
+  expect(epic({})).toEqual([sent, ["Stories written", "current", "Naming the epic"], ["Published", "upcoming", ""]]);
+  expect(epic({ status: "writing", ...one("open") })[1]).toEqual(["Stories written", "current", "Agents are writing"]);
+  // Triage found the brief too vague: the question is about its request, and the brief waits with it.
+  expect(epic({ status: "writing", ...one("needs_human", true) })[1]).toEqual(["Stories written", "waiting", "Waiting for a person"]);
+  expect(epic({ status: "open", ...one("stories_ready"), stories: 2 })).toEqual([sent, ["Stories written", "done", "2 stories"], ["Published", "current", "Publishing the stories"]]);
+  expect(epic({ status: "published", ...one("stories_ready"), stories: 1 })).toEqual([sent, ["Stories written", "done", "1 story"], ["Published", "done", "As proposed issues"]]);
+  // A person rejected the request, which rejects the brief.
+  expect(epic({ status: "rejected", ...one("rejected") })).toEqual([sent, ["Stories written", "rejected", "Rejected"], ["Published", "upcoming", ""]]);
+  // The planner kept failing: the brief stops where it stands.
+  expect(epic({ status: "needs_human", ask: "escalation_cap" })[1]).toEqual(["Stories written", "waiting", "Waiting for a person"]);
 });
 
 const STORY = [

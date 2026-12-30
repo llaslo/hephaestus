@@ -3,6 +3,7 @@
  *   pnpm request "Customers should be able to cancel an order before it ships."
  *   pnpm request --file request.txt --repo owner/name
  *   pnpm request --brief --file brief.txt
+ *   pnpm request --brief --epic "Let customers cancel an order before it ships."   (a small brief: one epic, no PRD)
  *   pnpm request --show <id>
  */
 import { readFile } from "node:fs/promises";
@@ -17,7 +18,7 @@ loadEnv({ path: join(dirname(fileURLToPath(import.meta.url)), "../../../.env.loc
 const { values, positionals } = parseArgs({
   args: process.argv.slice(2).filter((a) => a !== "--"),
   allowPositionals: true,
-  options: { file: { type: "string" }, repo: { type: "string" }, show: { type: "string" }, brief: { type: "boolean" } },
+  options: { file: { type: "string" }, repo: { type: "string" }, show: { type: "string" }, brief: { type: "boolean" }, epic: { type: "boolean" } },
 });
 const config = loadConfig();
 const db = createDb(config.DATABASE_URL);
@@ -33,6 +34,7 @@ try {
 
 async function submit() {
   if (Boolean(values.file) === Boolean(positionals.length)) throw new Error('give the request as "text" or with --file, not both');
+  if (values.epic && !values.brief) throw new Error("--epic goes with --brief: it makes the brief one epic, with no PRD");
   if (values.repo && !config.HEPH_REPOS.includes(values.repo)) throw new Error(`${values.repo} is not in HEPH_REPOS`);
   // A brief's stories are published, so it must say where. With one repository configured there is no choice to make.
   const repo = values.repo ?? (values.brief && config.HEPH_REPOS.length === 1 ? config.HEPH_REPOS[0] : undefined);
@@ -40,7 +42,7 @@ async function submit() {
   const text = values.file ? await readFile(resolve(process.env.INIT_CWD ?? ".", values.file), "utf8") : positionals.join(" ");
   const { request, removed } = await submitRequest(
     db,
-    { text, source: "cli", repo, workflow: values.brief ? "intake" : "refine" },
+    { text, source: "cli", repo, workflow: values.brief ? "intake" : "refine", path: values.epic ? "epic" : undefined },
     config.HEPH_FINGERPRINT_KEY,
   );
   console.log(`Submitted ${request.id}`);
@@ -59,7 +61,7 @@ async function show(db: Db, id: string) {
     .where(eq(schema.storyDrafts.requestId, id))
     .orderBy(schema.storyDrafts.featureIndex, schema.storyDrafts.round);
 
-  console.log(`Status: ${request.status}\n\n${request.body}\n`);
+  console.log(`Status: ${request.status}${request.path ? `\nPath: ${request.path === "epic" ? "epic (no PRD)" : "PRD"}` : ""}\n\n${request.body}\n`);
   for (const o of ops) {
     const cost = o.costSource === "unknown" ? "cost unknown" : `$${o.costUsd}`;
     console.log(`  ${o.step} #${o.attempt} · ${o.status} · ${o.model} · ${cost}`);

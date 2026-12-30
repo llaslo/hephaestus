@@ -1,6 +1,6 @@
 # Epics plan
 
-Status: planned on 2026-12-30. PRs 1 and 2 are done; PR 3 is next. Written to be picked up cold.
+Status: planned on 2026-12-30. PRs 1, 2 and 3 are done; PR 4 is next. Written to be picked up cold.
 
 ## Goal
 
@@ -94,6 +94,7 @@ The local database was reset on 2026-12-30, so there is no real data to migrate.
 - `github.ts`: `proposeIssue` takes more than one label. New `addSubIssue(repo, parent, child)`. Looked up and tried in the sandbox on 2026-12-30: it is `POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues` with the child's issue id (not its number) as `sub_issue_id`, and `GET` on the same path lists what is attached. The GitHub App can do both with the permissions it has. The documentation does not say what adding a child twice does, so `addSubIssue` lists first and adds only what is missing. A parent takes at most 100 sub-issues; nothing guards that yet, and a brief that went over would stop for a person after three failed tries.
 - `approvedIssues` and `approvedIssue` skip issues labelled `factory:epic` (new config `HEPH_EPIC_LABEL`, default `factory:epic`), so an epic can never be picked up to be built.
 - `request.ts` (the CLI): `--show` prints the path and the epics.
+- As built in PR 3: on the epic path the brief has one request. If a person rejects that request, the brief is rejected with it and no second question is asked, because the person has already decided. (On the PRD path, a brief whose requirements were all rejected still asks, as before.) Until PR 4, the brief page shows an epic-path brief with three steps: Brief submitted, Stories written, Published.
 
 ### Web (`apps/web`)
 

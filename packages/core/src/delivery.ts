@@ -9,11 +9,24 @@ type Tx = Pick<Db, "select" | "insert" | "update">;
 const FINISHED: ReadonlySet<Request["status"]> = new Set(["stories_ready", "rejected", "published"]);
 
 /**
- * Give each requirement of a brief's approved PRD its own request, which the story workflow picks up.
- * Each is the requirement's text alone: triage and the story agents were evaluated on one standalone request.
- * Safe to repeat: a requirement never gets a second request.
+ * Start a brief's stories as requests the story workflow picks up. With a PRD, each requirement gets a
+ * request of its own, holding the requirement's text alone. Without one, the brief's single epic gets one
+ * request holding the brief's text. Either is what triage and the story agents were evaluated on: one
+ * standalone request. Safe to repeat: a requirement, or an epic, never gets a second request.
  */
 export async function startStories(tx: Tx, brief: Request): Promise<number> {
+  // The brief's removed credentials must not come back in a story either.
+  const inherited = { repo: brief.repo, workflow: "refine" as const, parentRequestId: brief.id, secretFingerprints: brief.secretFingerprints, secretKeyId: brief.secretKeyId };
+  if (brief.path === "epic") {
+    const [epic] = await tx.select({ id: epics.id }).from(epics).where(eq(epics.requestId, brief.id)).orderBy(asc(epics.position)).limit(1);
+    if (!epic) return 0;
+    const made = await tx
+      .insert(requests)
+      .values({ ...inherited, body: brief.body, source: "epic", epicId: epic.id })
+      .onConflictDoNothing({ target: requests.epicId, where: sql`epic_id is not null and requirement_id is null` })
+      .returning({ id: requests.id });
+    return made.length;
+  }
   const rows = await tx
     .select({ requirement: requirements })
     .from(requirements)
@@ -24,17 +37,7 @@ export async function startStories(tx: Tx, brief: Request): Promise<number> {
   const made = await tx
     .insert(requests)
     .values(
-      rows.map(({ requirement }) => ({
-        body: requirement.text,
-        source: "prd",
-        repo: brief.repo,
-        workflow: "refine" as const,
-        requirementId: requirement.id,
-        parentRequestId: brief.id,
-        // The brief's removed credentials must not come back in a story either.
-        secretFingerprints: brief.secretFingerprints,
-        secretKeyId: brief.secretKeyId,
-      })),
+      rows.map(({ requirement }) => ({ ...inherited, body: requirement.text, source: "prd", requirementId: requirement.id })),
     )
     .onConflictDoNothing({ target: requests.requirementId })
     .returning({ id: requests.id });
@@ -42,8 +45,8 @@ export async function startStories(tx: Tx, brief: Request): Promise<number> {
 }
 
 /**
- * Move approved briefs along: start the stories of one that has none yet, and reopen one whose
- * requirements have all finished, so the worker checks traceability and publishes. Returns the reopened briefs.
+ * Move along the briefs whose stories are being written: start the stories of one that has none yet, and
+ * reopen one whose requests have all finished, so the worker checks traceability and publishes. Returns the reopened briefs.
  */
 export async function advanceBriefs(db: Db): Promise<string[]> {
   const waiting = await db.select().from(requests).where(and(eq(requests.workflow, "intake"), eq(requests.status, "writing")));

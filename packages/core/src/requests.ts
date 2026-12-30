@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "./db/client.js";
-import { requests, storyDrafts, type Request, type RequestWorkflow, type StoryDraft } from "./db/schema.js";
+import { requests, storyDrafts, type BriefPath, type Request, type RequestWorkflow, type StoryDraft } from "./db/schema.js";
 import type { GateVerdict } from "./gates.js";
 import { fingerprintSecrets, leakGate, redact } from "./gates/secrets.js";
 
@@ -17,15 +17,17 @@ const keyId = (key: string) => createHmac("sha256", key).update("hephaestus fing
 
 /**
  * Store a request for its workflow to pick up. Credentials and email addresses are removed first.
- * `workflow: "intake"` is for a brief that needs a PRD; the default takes one request straight to stories.
+ * `workflow: "intake"` is for a brief; the default takes one request straight to stories.
+ * `path: "epic"` is for a brief small enough to be one epic: it gets no PRD.
  */
 export async function submitRequest(
   db: Db,
-  input: { text: string; source: string; repo?: string; workflow?: RequestWorkflow; userId?: string },
+  input: { text: string; source: string; repo?: string; workflow?: RequestWorkflow; path?: BriefPath; userId?: string },
   fingerprintKey: string | undefined,
 ): Promise<{ request: Request; removed: number }> {
   const text = input.text.trim();
   if (!text) throw new RequestError("the request is empty");
+  if (input.path && input.workflow !== "intake") throw new RequestError("only a brief has a path");
   if (text.length > MAX_REQUEST_CHARS) throw new RequestError(`the request is longer than ${MAX_REQUEST_CHARS} characters`);
   const { text: body, secrets } = redact(text);
   if (secrets.length && !fingerprintKey) {
@@ -38,6 +40,7 @@ export async function submitRequest(
       source: input.source,
       repo: input.repo,
       workflow: input.workflow ?? "refine",
+      path: input.path,
       submittedByUserId: input.userId,
       ...(secrets.length && fingerprintKey
         ? { secretFingerprints: fingerprintSecrets(secrets, fingerprintKey), secretKeyId: keyId(fingerprintKey) }
