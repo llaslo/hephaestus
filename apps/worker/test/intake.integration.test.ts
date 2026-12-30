@@ -39,14 +39,15 @@ type Step = string | "HANG";
 describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
   const db = createDb(url!);
   const all = await loadTestPersonas();
-  const personas = { analyst: all.get("intake-analyst"), auditor: all.get("requirements-auditor"), planner: all.get("epic-planner") } as IntakeDeps["personas"];
+  const personas = { analyst: all.get("intake-analyst"), auditor: all.get("requirements-auditor"), planner: all.get("epic-planner"), sizer: all.get("brief-sizer") } as IntakeDeps["personas"];
   let githubId = Math.floor(Math.random() * 1e9);
   const ALICE = githubId++;
   const allowed = allowList(`${ALICE}:alice`);
   const person = () => signIn(db, { id: ALICE, login: "alice" }, allowed);
 
-  async function setup(steps: Step[], opts: { text?: string; config?: Partial<Config> } = {}) {
-    const { request } = await submitRequest(db, { text: opts.text ?? BRIEF, source: "test", workflow: "intake" }, FP);
+  /** A brief whose path the person picked when they submitted it: a PRD first, unless `path` says otherwise. Null leaves it to the sizer. */
+  async function setup(steps: Step[], opts: { text?: string; config?: Partial<Config>; path?: "prd" | "epic" | null } = {}) {
+    const { request } = await submitRequest(db, { text: opts.text ?? BRIEF, source: "test", workflow: "intake", path: opts.path === null ? undefined : (opts.path ?? "prd") }, FP);
     const calls: AgentTask[] = [];
     let hung = () => {};
     const hanging = new Promise<void>((r) => (hung = r));
@@ -379,6 +380,81 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     await t.go();
     expect(t.calls).toHaveLength(1);
     expect(await t.ask()).toMatchObject({ type: "clarify", context: { questions: ["Which orders?", "Who may reprint?"] } });
+  });
+
+  it("a brief with no path stops once: an agent suggests one, and a person confirms it or switches", async () => {
+    const SIZED = JSON.stringify({ path: "epic", reason: "The brief asks for one capability." });
+    for (const chosen of ["epic", "prd"] as const) {
+      const t = await setup([SIZED, chosen === "epic" ? JSON.stringify({ epics: [{ title: "Reprinting labels", summary: "Leads reprint labels.", requirements: [] }] }) : draft(), APPROVE], { path: null });
+      await t.go();
+      expect(await t.status()).toBe("needs_human");
+      const [op] = await t.ops();
+      expect([op!.step, op!.persona, op!.status]).toEqual(["size", "brief-sizer", "succeeded"]);
+      expect(t.calls[0]!.prompt).toContain(BRIEF);
+      expect(await t.ask()).toMatchObject({
+        type: "path", status: "open", raisedByOperationId: op!.id,
+        question: "Should this brief get a PRD first, or is it small enough to be one epic?",
+        context: { suggested: "epic", reason: "The brief asks for one capability." },
+        options: [{ key: "choose_path" }, { key: "reject" }],
+      });
+      expect((await db.select().from(schema.requests).where(eq(schema.requests.id, t.id)))[0]!.path).toBeNull();
+      await t.go(); // a duplicate job does nothing
+      expect(t.calls).toHaveLength(1);
+
+      // Only a path fits this question, and only one of the two.
+      await expect(t.answer({ action: "continue" })).rejects.toThrow("Continuing would stop");
+      await expect(t.answer({ action: "approve_prd", prd: prd() })).rejects.toThrow("does not fit this question");
+      await expect(t.answer({ action: "choose_path", path: "both" })).rejects.toThrow();
+      await t.answer({ action: "choose_path", path: chosen });
+      expect(await t.status()).toBe("open");
+      expect((await db.select().from(schema.requests).where(eq(schema.requests.id, t.id)))[0]!.path).toBeNull(); // the worker records it, after checking the signature
+      await t.go();
+      expect((await db.select().from(schema.requests).where(eq(schema.requests.id, t.id)))[0]!.path).toBe(chosen);
+      expect(await t.ask()).toMatchObject(chosen === "epic" ? { type: "path", decision: "choose_path", consumedAt: expect.any(Date) } : { type: "prd_approval", status: "open" });
+      // Whichever was chosen, the sizer is never asked again.
+      expect(t.calls.map((c) => c.persona)).toEqual(chosen === "epic" ? ["brief-sizer", "epic-planner"] : ["brief-sizer", "intake-analyst", "requirements-auditor"]);
+      expect(await t.status()).toBe(chosen === "epic" ? "writing" : "needs_human");
+      expect(await t.prds()).toHaveLength(chosen === "epic" ? 0 : 1);
+    }
+  });
+
+  it("a brief whose path the person picked is never sized, and the path question can end the brief", async () => {
+    const picked = await setup([draft(), APPROVE]);
+    await picked.go();
+    expect(picked.calls.map((c) => c.persona)).toEqual(["intake-analyst", "requirements-auditor"]);
+    expect((await picked.asks()).map((a) => a.type)).toEqual(["prd_approval"]);
+
+    const t = await setup([JSON.stringify({ path: "prd", reason: "Several capabilities." })], { path: null });
+    await t.go();
+    await t.answer({ action: "reject", note: "" });
+    expect(await t.status()).toBe("rejected");
+    await t.go();
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it("a path altered after it was signed is refused, and the question is asked again with the same suggestion", async () => {
+    const t = await setup([JSON.stringify({ path: "prd", reason: "Several capabilities." })], { path: null });
+    await t.go();
+    await t.answer({ action: "choose_path", path: "prd" });
+    await db.update(schema.decisionRequests).set({ payload: { action: "choose_path", path: "epic" } }).where(eq(schema.decisionRequests.requestId, t.id));
+    await t.go();
+    expect(await t.status()).toBe("needs_human");
+    expect((await db.select().from(schema.requests).where(eq(schema.requests.id, t.id)))[0]!.path).toBeNull();
+    expect((await t.asks()).map((a) => [a.type, a.status])).toEqual([["path", "withdrawn"], ["path", "open"]]);
+    expect(await t.ask()).toMatchObject({ context: { suggested: "prd", reason: "Several capabilities." } });
+    expect(t.calls).toHaveLength(1);
+  });
+
+  it("a worker that dies after the sizer answered asks the person without paying again", async () => {
+    const t = await setup([JSON.stringify({ path: "epic", reason: "One change." })], { path: null });
+    await t.go();
+    // As if the worker died between saving the suggestion and raising the question.
+    await db.delete(schema.decisionRequests).where(eq(schema.decisionRequests.requestId, t.id));
+    await db.update(schema.requests).set({ status: "open" }).where(eq(schema.requests.id, t.id));
+    await db.update(schema.workflowRuns).set({ status: "queued", endedAt: null }).where(eq(schema.workflowRuns.requestId, t.id));
+    await t.go();
+    expect(t.calls).toHaveLength(1);
+    expect(await t.ask()).toMatchObject({ type: "path", context: { suggested: "epic", reason: "One change." } });
   });
 
   it("each workflow leaves the other's requests alone", async () => {

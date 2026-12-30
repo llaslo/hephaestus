@@ -3,6 +3,13 @@ import { useActionState, useState } from "react";
 import Link from "next/link";
 import { submitBriefAction, type SubmitBriefState } from "../actions";
 import { Callout } from "../ui/parts";
+import { PATHS } from "./paths";
+
+const CHOICES = [
+  { value: "", name: "Suggest one for me", desc: "An agent reads the brief and suggests a path. You confirm it, or choose the other, before anything is written." },
+  { value: "prd", name: PATHS.prd.name, desc: `${PATHS.prd.next} ${PATHS.prd.fits}` },
+  { value: "epic", name: PATHS.epic.name, desc: `${PATHS.epic.next} ${PATHS.epic.fits}` },
+];
 
 const MAX = 20_000;
 
@@ -29,9 +36,22 @@ export function BriefForm({ repos }: { repos: string[] }) {
           {repos.map((r) => <option key={r} value={r}>{r}</option>)}
         </select>
       </div>
+      <div className="field">
+        <span className="label" id="path-label">Path</span>
+        <p className="help" id="path-help">How much is prepared before stories are written.</p>
+        <div className="option-grid" role="radiogroup" aria-labelledby="path-label" aria-describedby="path-help">
+          {CHOICES.map((c) => (
+            <label key={c.value} className="option-card">
+              <input type="radio" name="path" value={c.value} defaultChecked={c.value === ""} />
+              <span className="option-card-title">{c.name}</span>
+              <span className="option-card-desc">{c.desc}</span>
+            </label>
+          ))}
+        </div>
+      </div>
       <Callout kind="info" title="What happens next">
-        An analyst agent writes a PRD, or asks you up to five questions first. Once you approve the PRD, each requirement becomes stories,
-        which are proposed as issues labelled for review. Nothing is built from an issue until a person approves it.
+        On either path the stories are proposed as issues labelled for review, grouped under an epic.
+        Nothing is built from an issue until a person approves it.
       </Callout>
       <div className="form-actions">
         <button type="submit" className="btn btn-primary" disabled={pending} aria-busy={pending}>Submit the brief</button>

@@ -26,6 +26,7 @@ import {
   type Persona,
   type PrdVersion,
   type Request,
+  type Sizing,
 } from "@hephaestus/core";
 import { recoverRun, runStep, whileOwned, type FlowDeps, type StepOutcome, type StepRequest } from "../step.js";
 
@@ -42,6 +43,7 @@ export interface IntakeDeps extends FlowDeps {
     analyst: Persona & { output: "intake" };
     auditor: Persona & { output: "prd_audit" };
     planner: Persona & { output: "epics" };
+    sizer: Persona & { output: "sizing" };
   };
   issues: IssuePublisher;
 }
@@ -58,10 +60,13 @@ interface Checkpoint extends Record<string, unknown> {
   /** The person's answers, which this run started from. The analyst asks once only. */
   answers?: Answer[];
   decisionId?: string;
+  /** The path the sizer suggested, until a person has chosen one. It is asked once. */
+  sizing?: Sizing & { operationId: string };
 }
 
 /** Why the workflow needs a person, worded for the person who must act. */
 const QUESTIONS = {
+  path: "Should this brief get a PRD first, or is it small enough to be one epic?",
   clarify: "The analyst cannot write a PRD from this brief yet. Can you answer its questions?",
   prd_approval: "The PRD is ready. Do you approve it as the basis for stories?",
   prd_draft_cap: `The auditor still found problems after ${MAX_PRD_DRAFTS} drafts. Can you fix the PRD and approve it?`,
@@ -81,6 +86,8 @@ interface Stop {
   prd?: PrdVersion;
   /** The requirements without a story that a person is asked to publish without. */
   untraced?: string[];
+  /** The path an agent suggests, with its reason, for a person to confirm or switch. */
+  sizing?: Sizing;
 }
 
 /** A stop or a wait ends the run from any depth. */
@@ -97,6 +104,9 @@ class Halt extends Error {
  *
  * A brief on the epic path gets no PRD and no approval: it is named as one epic, and its own text goes to
  * the story workflow as one request, which stops for a person whenever a direct request would.
+ *
+ * A brief submitted without a path stops once before either: an agent suggests the path, and a person
+ * confirms or switches it.
  */
 export async function runIntake(deps: IntakeDeps, requestId: string): Promise<void> {
   const { db, log } = deps;
@@ -144,6 +154,26 @@ async function intake(deps: IntakeDeps, request: Request, run: ClaimedRun, check
   const { db, personas } = deps;
   const common = { run, repo: request.repo, storyRef: ref, leakCheck: requestLeakCheck(request, deps.config.HEPH_FINGERPRINT_KEY) };
   const answers = renderAnswers(checkpoint.answers ?? []);
+
+  if (!request.path) {
+    if (!checkpoint.sizing) {
+      passed(
+        await runStep(deps, {
+          ...common,
+          step: "size",
+          persona: personas.sizer,
+          description: "size: suggest the path",
+          input: () => ({ brief: request.body }),
+          record: async (tx, { operationId }, sizing) => {
+            checkpoint.sizing = { ...sizing, operationId };
+            await updateRun(tx, run, { stage: "path", checkpoint });
+          },
+        }),
+      );
+    }
+    const { operationId, ...sizing } = checkpoint.sizing!;
+    throw new Halt({ kind: "stopped", stop: { type: "path", findings: [], sizing, operationId } });
+  }
 
   for (;;) {
     const prd = request.path === "epic" ? undefined : await latestPrd(db, request.id);
@@ -373,7 +403,9 @@ async function askPerson(deps: IntakeDeps, request: Request, run: ClaimedRun, ch
   const { db, log } = deps;
   const reject = { key: "reject", label: "Reject the brief" };
   const options =
-    stop.type === "clarify"
+    stop.type === "path"
+      ? [{ key: "choose_path", label: "Choose the path" }, reject]
+      : stop.type === "clarify"
       ? [{ key: "answer", label: "Answer the questions" }, reject]
       : stop.type === "untraced"
         ? [{ key: "continue", label: "Publish the other stories without them" }, reject]
@@ -393,7 +425,7 @@ async function askPerson(deps: IntakeDeps, request: Request, run: ClaimedRun, ch
         raisedByOperationId: stop.operationId,
         type: stop.type,
         question: QUESTIONS[stop.type],
-        context: { lastFindings: stop.findings, questions: stop.questions, prdId: stop.prd?.id, prdVersion: stop.prd?.version, untraced: stop.untraced },
+        context: { lastFindings: stop.findings, questions: stop.questions, prdId: stop.prd?.id, prdVersion: stop.prd?.version, untraced: stop.untraced, suggested: stop.sizing?.path, reason: stop.sizing?.reason },
         options,
       })
       .returning({ id: schema.decisionRequests.id });

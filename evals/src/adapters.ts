@@ -1,6 +1,6 @@
 /** promptfoo checks built on the production gates, so evals and production judge the same way. */
 import {
-  epicPlanContract, PrdSchema, type EpicSource,
+  epicPlanContract, PrdSchema, sizingContract as sizingGate, type EpicSource,
   intakeContract as intakeGate, prdAuditContract, storyFindings, storyReviewContract, triageContract as triageGate, type ContractResult,
 } from "@hephaestus/core";
 
@@ -134,3 +134,8 @@ export const epicsGrouping = (output: string, context: Context) =>
     ];
     return fromFindings(problems);
   });
+
+export const sizingContract = (output: string) => fromFindings(sizingGate(output).verdict.findings);
+
+export const sizingPath = (output: string, { vars }: Context) =>
+  withValue(sizingGate(output), (s) => grade(s.path === vars.expected_path, `got ${s.path}, expected ${vars.expected_path}: ${s.reason}`));

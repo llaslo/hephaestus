@@ -1,0 +1,14 @@
+# Suggests the path for a brief that came with none: a PRD first, or straight to one epic and its stories.
+# A person confirms or switches every suggestion, so a wrong one costs a click.
+# New in Hephaestus: there is no certification baseline. Any edit to the prompt is a new version:
+# add a file, raise `version`, and run the evals again before switching.
+name: brief-sizer
+version: 1
+category: triage
+defaultTier: haiku
+runtime: messages
+maxTurns: 1
+budgetUsd: 0.05
+timeoutSeconds: 300
+prompt: prompts/brief-sizer.v1.md
+output: sizing

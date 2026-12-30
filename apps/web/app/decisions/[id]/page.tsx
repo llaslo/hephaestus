@@ -10,6 +10,8 @@ import { AnswersForm, Reject } from "./answers-form";
 import { DecisionForm } from "./decision-form";
 import { label } from "../labels";
 import { PrdForm } from "./prd-form";
+import { PathForm } from "./path-form";
+import { isPath } from "../../briefs/paths";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,7 @@ export default async function DecisionPage({ params }: { params: Promise<{ id: s
   const subject = brief ? "brief" : request.requirementId ? "requirement" : "request";
   const can = (action: string) => ask.options.some((o) => o.key === action);
   const why = `Stopped because: ${label(ask.type)}`;
+  const suggestion = ask.context as { suggested?: string; reason?: string };
   const foundTitle = prd && !prd.approvedAt ? "What the auditor found in the PRD" : "What was found";
   return (
     <div className="page">
@@ -38,6 +41,8 @@ export default async function DecisionPage({ params }: { params: Promise<{ id: s
             <Callout kind={ask.status === "withdrawn" ? undefined : "success"} icon={ask.status === "withdrawn" ? "ban" : undefined}>
               Answered: {label(ask.decision ?? ask.status)}{ask.decidedBy ? ` by ${ask.decidedBy}` : ""}{ask.decidedAt ? ` on ${when(ask.decidedAt)} UTC` : ""}.
             </Callout>
+          ) : can("choose_path") ? (
+            <PathForm decisionId={ask.id} briefId={request.id} suggested={isPath(suggestion.suggested) ? suggestion.suggested : null} reason={suggestion.reason ?? ""} />
           ) : can("answer") ? (
             <AnswersForm decisionId={ask.id} briefId={request.id} questions={questions} />
           ) : can("approve_prd") && prd ? (

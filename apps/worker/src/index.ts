@@ -65,6 +65,7 @@ async function main() {
     analyst: requirePersona(personas, "intake-analyst", "intake"),
     auditor: requirePersona(personas, "requirements-auditor", "prd_audit"),
     planner: requirePersona(personas, "epic-planner", "epics"),
+    sizer: requirePersona(personas, "brief-sizer", "sizing"),
   };
 
   // The SDK waits and retries a rate limit or an overloaded API itself: five tries is about 15 seconds.

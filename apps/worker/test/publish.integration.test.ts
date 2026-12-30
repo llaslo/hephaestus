@@ -91,7 +91,7 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     };
     const intake: IntakeDeps = {
       ...base,
-      personas: { analyst: all.get("intake-analyst"), auditor: all.get("requirements-auditor"), planner: all.get("epic-planner") } as IntakeDeps["personas"],
+      personas: { analyst: all.get("intake-analyst"), auditor: all.get("requirements-auditor"), planner: all.get("epic-planner"), sizer: all.get("brief-sizer") } as IntakeDeps["personas"],
       issues: {
         async proposeIssue(repo, issue) {
           github.calls++;
@@ -115,7 +115,7 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     };
     const refine: RefineDeps = { ...base, personas: { triage: all.get("triage"), writer: all.get("story-writer"), reviewer: all.get("story-reviewer") } as RefineDeps["personas"] };
 
-    const { request } = await submitRequest(db, { text: opts.text ?? "Customers want to cancel orders.", source: "test", workflow: "intake", repo: REPO, path: opts.path }, FP);
+    const { request } = await submitRequest(db, { text: opts.text ?? "Customers want to cancel orders.", source: "test", workflow: "intake", repo: REPO, path: opts.path ?? "prd" }, FP);
     const id = request.id;
     const answerTo = async (requestId: string, payload: DecisionPayload) => {
       const ask = (await db.select().from(schema.decisionRequests).where(eq(schema.decisionRequests.requestId, requestId)).orderBy(schema.decisionRequests.createdAt)).at(-1)!;

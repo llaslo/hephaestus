@@ -1,4 +1,5 @@
 import type { Request } from "@hephaestus/core";
+import { PATHS } from "../paths";
 
 export type StepState = "done" | "current" | "waiting" | "rejected" | "upcoming";
 export interface Step {
@@ -9,7 +10,7 @@ export interface Step {
 
 /** What the steps are worked out from: the parts of a brief's view that say how far it has come. */
 export interface Progress {
-  /** "epic" for a brief that is one epic, with no PRD. Anything else takes the PRD path. */
+  /** The path a person chose: a PRD first, or one epic with no PRD. Null until they have. */
   path: Request["path"];
   status: Request["status"];
   submitted: string;
@@ -32,12 +33,14 @@ const pick = (waiting: boolean, current: boolean, done: boolean): StepState => (
 const person = "Waiting for a person";
 
 /**
- * A brief's stages, each as done, in progress, waiting for a person, or still to come: five with a PRD,
- * three without. A stage that waits for a person says so even when agents are also working on it.
+ * A brief's stages, each as done, in progress, waiting for a person, or still to come: six with a PRD,
+ * four without. Until the path is chosen, only the four that both paths share are shown.
+ * A stage that waits for a person says so even when agents are also working on it.
  */
 export function briefSteps(p: Progress): Step[] {
   const { status } = p;
-  const steps = p.path === "epic" ? epicSteps(p) : prdSteps(p);
+  const [submitted, ...rest] = p.path === "epic" ? epicSteps(p) : p.path === "prd" ? prdSteps(p) : unchosenSteps(p);
+  const steps = [submitted!, pathStep(p), ...rest];
   const firstOpen = steps.findIndex((s) => s.state !== "done");
   if (status === "rejected" && firstOpen >= 0) {
     return steps.map((s, i) => (i < firstOpen ? s : i === firstOpen ? { ...s, state: "rejected", note: "Rejected" } : { ...s, state: "upcoming", note: "" }));
@@ -47,6 +50,21 @@ export function briefSteps(p: Progress): Step[] {
     steps[firstOpen] = { ...steps[firstOpen]!, state: "waiting", note: person };
   }
   return steps;
+}
+
+/** Choosing the path: an agent suggests one and a person confirms it, unless the person picked it when they submitted the brief. */
+function pathStep(p: Progress): Step {
+  const answered = p.status === "needs_human" && !p.ask; // chosen, and the worker has not recorded it yet
+  const state = pick(p.ask === "path", !p.path && (p.status === "open" || answered), p.path !== null);
+  return { label: "Path chosen", state, note: state === "waiting" ? person : state === "done" ? PATHS[p.path!].name : state === "current" ? (answered ? "Recording your choice" : "An agent is suggesting one") : "" };
+}
+
+function unchosenSteps(p: Progress): Step[] {
+  return [
+    { label: "Brief submitted", state: "done", note: `${p.submitted} UTC` },
+    { label: "Stories written", state: "upcoming", note: "" },
+    { label: "Published", state: "upcoming", note: "" },
+  ];
 }
 
 /** Without a PRD the brief is one epic and one request: naming the epic is quick, so it is part of writing the stories. */

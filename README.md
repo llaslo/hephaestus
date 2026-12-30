@@ -74,15 +74,22 @@ pnpm request --show <id>          # progress, cost, finished stories, or the que
 
 Triage routes the request. Each feature then gets a story, which a reviewer approves or sends back, up to three drafts. The workflow stops and asks a person when only a person can decide, when a story leaves details as TBD, and when a draft, retry or budget limit is reached. Only stories that come from a brief's approved PRD are published as GitHub issues. Every finished story, published or not, can be read at http://127.0.0.1:3000/stories.
 
-### Turn a brief into a PRD
+### Submit a brief, and choose its path
 
 A brief is a rough description of what you need: a paragraph, meeting notes, an email or an existing PRD. Submit one at http://127.0.0.1:3000/briefs, or from the command line:
 
 ```bash
 pnpm request --brief "Warehouse leads need to reprint shipping labels for packed orders."
 pnpm request --brief --file /path/to/brief.txt --repo owner/name   # --repo is needed when HEPH_REPOS lists more than one
-pnpm request --brief --epic "Let customers cancel an order before it ships."   # a small brief: one epic and its stories, with no PRD
+pnpm request --brief --prd --file /path/to/brief.txt               # pick the path yourself: a PRD first
+pnpm request --brief --epic "Let customers cancel an order before it ships."   # or one epic and its stories, with no PRD
 ```
+
+A brief takes one of two paths. **PRD first** is for several capabilities, several kinds of user, or a scope that is still open: an analyst writes a PRD, and you approve it before any story is written. **One epic** is for one capability or one change that a few stories can cover: the stories are written straight from the brief, with no PRD and no approval before them.
+
+You can pick the path when you submit the brief. If you leave it open, the Brief Sizer suggests one with its reason, and the brief stops once for you to confirm the suggestion or choose the other path.
+
+### Turn a brief into a PRD
 
 The Intake Analyst writes a PRD with numbered requirements. If the brief is too vague, contradicts itself or is not a request for new behaviour, it first asks up to five questions, once; you answer them in the Decision Inbox, and anything you leave unanswered becomes an open question in the PRD. The Requirements Auditor then compares the PRD with the brief, and the analyst redrafts from its findings, up to three drafts.
 

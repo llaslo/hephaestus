@@ -7,6 +7,7 @@ import { Icon } from "../../ui/icons";
 import { Live, LiveRow, LiveSection } from "../../ui/live";
 import { Badge, Breadcrumbs, Callout, Empty, IssueLink, PageHeader, when } from "../../ui/parts";
 import { RequestStatus } from "../../ui/status";
+import { PATHS } from "../paths";
 import { PrdView } from "../prd-view";
 import { STATUS } from "../status";
 import { Stepper } from "./stepper";
@@ -16,6 +17,7 @@ export const dynamic = "force-dynamic";
 
 /** What the button to the waiting question says. */
 const ACTIONS: Record<string, string> = {
+  path: "Choose the path",
   clarify: "Answer the analyst's questions",
   untraced: "Decide whether to publish",
   no_stories: "See why nothing can be published",
@@ -92,10 +94,11 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   const live = working || writing || (status === "needs_human" && !ask);
   const words =
     working && approvalPending ? "Recording your approval"
+    : working && !request.path ? "Suggesting a path"
     : working && epicPath ? (epic ? "Publishing the stories" : "Naming the epic")
     : working && prd?.approvedAt ? (epics.length ? "Publishing the stories" : "Planning the epics")
     : STATUS[status];
-  const title = epicPath ? (epic?.epic.title ?? "Epic not named yet") : (prd?.content.title ?? "PRD not written yet");
+  const title = epicPath ? (epic?.epic.title ?? "Epic not named yet") : request.path ? (prd?.content.title ?? "PRD not written yet") : "Path not chosen yet";
   const steps = briefSteps({
     path: request.path,
     status,
@@ -158,7 +161,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
 
       <div className="split section">
         <div className="split-main">
-          <LiveSection signature={epicPath ? `epic${epic?.epic.id ?? ""}${epic?.issue?.number ?? ""}` : prd ? `${prd.version}${prd.approvedAt?.getTime() ?? ""}${prd.audit?.verdict ?? ""}` : "none"}>
+          <LiveSection signature={!request.path ? "unchosen" : epicPath ? `epic${epic?.epic.id ?? ""}${epic?.issue?.number ?? ""}` : prd ? `${prd.version}${prd.approvedAt?.getTime() ?? ""}${prd.audit?.verdict ?? ""}` : "none"}>
             {epic ? (
               <section className="card" id="epic">
                 <div className="card-header">
@@ -173,6 +176,8 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
               </section>
             ) : epicPath ? (
               <Empty compact title="Epic not named yet">It appears here when the planner has named it. This brief is one epic, so it has no PRD.</Empty>
+            ) : !request.path ? (
+              <Empty compact title="Path not chosen yet">Once it is chosen, the PRD appears here, or the epic if the brief needs no PRD.</Empty>
             ) : prd ? (
               <section className="card" id="prd">
                 <div className="card-header">
@@ -246,7 +251,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
               <dl className="dl-grid">
                 <dt>Submitted</dt><dd>{when(request.createdAt)} UTC</dd>
                 {request.repo && <><dt>Repository</dt><dd className="mono">{request.repo}</dd></>}
-                {epicPath && <><dt>Path</dt><dd>One epic, no PRD</dd></>}
+                <dt>Path</dt><dd className={request.path ? undefined : "is-empty"}>{request.path ? PATHS[request.path].name : "Not chosen yet"}</dd>
                 {prd && <><dt>PRD</dt><dd>Version {prd.version}</dd></>}
                 {prd?.approvedAt && <><dt>Approved by</dt><dd>{approver?.login ?? "a person"}</dd></>}
                 <dt>Agent cost so far</dt><dd className="mono">${costUsd.toFixed(4)}</dd>

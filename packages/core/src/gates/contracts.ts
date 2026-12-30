@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { GateVerdict } from "../gates.js";
-import { EpicPlanSchema, IntakeSchema, PrdAuditSchema, StoryReviewSchema, TriageSchema, type EpicPlan, type Intake, type PrdAudit, type StoryReview, type Triage } from "../schemas.js";
+import { EpicPlanSchema, IntakeSchema, PrdAuditSchema, SizingSchema, StoryReviewSchema, TriageSchema, type EpicPlan, type Intake, type PrdAudit, type Sizing, type StoryReview, type Triage } from "../schemas.js";
 import { epicsGate, type EpicSource } from "./epics.js";
 import { prdGate } from "./prd.js";
 
@@ -58,3 +58,6 @@ export function epicPlanContract(output: string, source: EpicSource): ContractRe
   const verdict = epicsGate(result.value, source);
   return verdict.passed ? result : { verdict, value: null };
 }
+
+/** A path and a reason. Nothing more can be checked: whether the path is right is for a person to say. */
+export const sizingContract = (output: string): ContractResult<Sizing> => bareJson("sizing-contract", SizingSchema, output);

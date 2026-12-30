@@ -98,6 +98,19 @@ Know this when reading the 100%: the rule about what something is for gives an e
 
 In the workflow a plan that fails the gate (an empty epic, a requirement left out) is planned again with the findings. Nothing but these evals checks a title or summary for invention, and no person approves the grouping.
 
+## Brief sizer
+
+The Brief Sizer is new, with no certified baseline. Its 22 cases and expected paths were written on 2026-12-30, before the prompt: 13 briefs that are one epic (a small capability, a bug report, a one-line change, a long email about one thing), and 9 that need a PRD (several capabilities, several kinds of user, an open scope, a vague brief). Checks: Contract (the production gate) and Path (the expected path). Nothing is judged, so a run costs under a cent.
+
+| Date | Agent | Prompt | Model | Score | Fully correct | Cost (agent + judge) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-30 | brief-sizer | v1 | claude-haiku-5-5 | 100.0% | 44/44 | $0.006 + $0.000 |
+| 2026-12-30 | brief-sizer | v1 | claude-haiku-5-5 | 100.0% | 44/44 | $0.006 + $0.000 |
+
+The second run is a repeat, to check the first was not luck. v1 is the first wording: it was not changed after seeing a result.
+
+Know this when reading the 100%: the cases are clear ones. The prompt tells the sizer to choose a PRD when a brief could go either way, and no case tests a brief that really is on the line (for example one capability that two kinds of user take part in). In the workflow a person confirms or switches every suggestion, and can pick the path themselves when they submit the brief, so a wrong suggestion costs one click.
+
 ## End to end
 
 `pnpm eval:e2e`: the 20 requests in `evals/e2e/dataset.json`, entering at triage, three runs each. Target: 95% reach the expected end, and every run a person must decide stops for one.

@@ -1,7 +1,7 @@
-import { epicPlanContract, intakeContract, prdAuditContract, storyReviewContract, triageContract, type ContractResult } from "./gates/contracts.js";
+import { epicPlanContract, intakeContract, prdAuditContract, sizingContract, storyReviewContract, triageContract, type ContractResult } from "./gates/contracts.js";
 import type { EpicSource } from "./gates/epics.js";
 import { storyGate } from "./gates/story.js";
-import { ChangeProposalSchema, extractJsonBlock, type ChangeProposal, type EpicPlan, type Intake, type OutputName, type PrdAudit, type StoryReview, type Triage } from "./schemas.js";
+import { ChangeProposalSchema, extractJsonBlock, type ChangeProposal, type EpicPlan, type Intake, type OutputName, type PrdAudit, type Sizing, type StoryReview, type Triage } from "./schemas.js";
 
 export interface OutputTypes {
   change_proposal: ChangeProposal;
@@ -11,6 +11,7 @@ export interface OutputTypes {
   intake: Intake;
   prd_audit: PrdAudit;
   epics: EpicPlan;
+  sizing: Sizing;
 }
 
 /**
@@ -53,6 +54,7 @@ export const OUTPUTS: { [K in OutputName]: OutputSpec<OutputTypes[K]> } = {
       return epicPlanContract(text, epicSource);
     },
   },
+  sizing: { kind: "bare_json", check: sizingContract },
 };
 
 /** The model stopped before finishing, so its text must not be used even if it looks complete. */
