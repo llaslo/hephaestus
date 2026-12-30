@@ -1,7 +1,7 @@
 /** Sign-in sessions and human decisions, then the workflow resuming from them, against a real PostgreSQL. */
 import { describe, expect, it } from "vitest";
 import {
-  allowList, applyDecision, createDb, decide, decisionView, eq, schema, sessionUser, signIn, signOut, sql, submitRequest,
+  allowList, applyDecision, createDb, decide, decisionView, eq, finishedStories, schema, sessionUser, signIn, signOut, sql, submitRequest,
   type AgentTask, type Config, type DecisionPayload,
 } from "@hephaestus/core";
 import { loadTestPersonas } from "./personas.js";
@@ -119,6 +119,9 @@ describe.skipIf(!url)("sign-in and decisions (integration)", async () => {
     expect(t.calls).toHaveLength(1);
     expect(await t.status()).toBe("stories_ready"); // TBD stops agents' stories, not a person's
     expect((await t.drafts()).map((d) => [d.body.split("\n")[0], d.approvedByUserId, d.writerOperationId])).toEqual([["# Mine", user.id, null]]);
+    // It is listed as a finished story, from a direct request, approved by its author.
+    const mine = (await finishedStories(db, 1000)).filter((f) => f.request.id === t.id);
+    expect(mine).toMatchObject([{ story: { feature: "Cancel." }, source: null, issue: null, approvedBy: "alice" }]);
   });
 
   it("TBD: an agent's approved story with undecided details asks a person first", async () => {
@@ -138,6 +141,7 @@ describe.skipIf(!url)("sign-in and decisions (integration)", async () => {
     expect(await t.status()).toBe("stories_ready");
     expect(t.calls).toHaveLength(3); // triage and the draft were not redone
     expect((await t.drafts()).map((d) => d.round)).toEqual([1, 1]); // the copy in the new run, then reviewed
+    expect((await finishedStories(db, 1000)).filter((f) => f.request.id === t.id)).toHaveLength(1); // the copy that finished, not the one it replaced
   });
 
   it("reject: ends the request without the worker", async () => {
