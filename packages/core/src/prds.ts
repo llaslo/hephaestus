@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "./db/client.js";
-import { decisionRequests, operations, prds, requests, users, workflowRuns, type PrdVersion } from "./db/schema.js";
+import { decisionRequests, epics as epicsTable, operations, prds, requests, users, workflowRuns, type PrdVersion } from "./db/schema.js";
 import { briefEpics, briefStories } from "./delivery.js";
 import type { Prd } from "./schemas.js";
 
@@ -52,7 +52,10 @@ export async function briefView(db: Db, requestId: string) {
     .where(and(eq(decisionRequests.requestId, requestId), eq(decisionRequests.decision, "approve_prd"), isNull(decisionRequests.consumedAt)));
   const [run] = await db.select().from(workflowRuns).where(eq(workflowRuns.requestId, requestId)).orderBy(desc(workflowRuns.startedAt)).limit(1);
   const stories = await briefStories(db, requestId);
-  const refs = [requestId, ...stories.flatMap((s) => (s.request ? [s.request.id] : []))].map((id) => `request:${id}`);
+  const epics = await briefEpics(db, requestId);
+  // Every request made from the brief: one per requirement, or the epic's own when there is no PRD.
+  const children = new Set([...stories, ...epics.flatMap((e) => e.items)].flatMap((i) => (i.request ? [i.request.id] : [])));
+  const refs = [requestId, ...children].map((id) => `request:${id}`);
   const ops = await db.select({ costUsd: operations.costUsd }).from(operations).where(inArray(operations.storyRef, refs));
   return {
     request,
@@ -60,8 +63,11 @@ export async function briefView(db: Db, requestId: string) {
     approver: approver ?? null,
     /** Each requirement of the approved PRD, with its story request and stories. Empty until approval. */
     requirements: stories,
-    /** The epics the requirements were grouped into, each with its requirements and their stories. Empty until they are planned. */
-    epics: await briefEpics(db, requestId),
+    /**
+     * The epics, each with its items and their stories. Empty until they are planned. With a PRD: the epics its
+     * requirements were grouped into. Without one: the brief's single epic, whose one item is the brief's own request.
+     */
+    epics,
     /** The question waiting for a person, if there is one. */
     ask: ask ?? null,
     /** A person has approved the PRD, and the worker has not recorded it yet. */
@@ -71,7 +77,7 @@ export async function briefView(db: Db, requestId: string) {
   };
 }
 
-/** Briefs, newest first, each with the title of its newest PRD once it has one. */
+/** Briefs, newest first, each with a title once it has one: its newest PRD's, or its epic's when it has no PRD. */
 export async function briefList(db: Db, limit = 100) {
   const rows = await db.select().from(requests).where(eq(requests.workflow, "intake")).orderBy(desc(requests.createdAt)).limit(limit);
   if (!rows.length) return [];
@@ -80,6 +86,10 @@ export async function briefList(db: Db, limit = 100) {
     .from(prds)
     .where(inArray(prds.requestId, rows.map((r) => r.id)))
     .orderBy(prds.version);
-  const titles = new Map(versions.map((v) => [v.requestId, v.title.title]));
+  const named = await db
+    .select({ requestId: epicsTable.requestId, title: epicsTable.title })
+    .from(epicsTable)
+    .where(and(inArray(epicsTable.requestId, rows.filter((r) => r.path === "epic").map((r) => r.id)), eq(epicsTable.position, 0)));
+  const titles = new Map([...named.map((e) => [e.requestId, e.title] as const), ...versions.map((v) => [v.requestId, v.title.title] as const)]);
   return rows.map((request) => ({ request, title: titles.get(request.id) ?? null }));
 }

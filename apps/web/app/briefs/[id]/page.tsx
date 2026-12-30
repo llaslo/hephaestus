@@ -25,9 +25,10 @@ const ACTIONS: Record<string, string> = {
 
 type View = NonNullable<Awaited<ReturnType<typeof briefView>>>;
 type Row = View["requirements"][number];
+type Item = View["epics"][number]["items"][number];
 
-/** Where one requirement stands. */
-function Progress({ row }: { row: Row }) {
+/** Where one requirement stands, or the one request of a brief without a PRD. */
+function Progress({ row }: { row: Item }) {
   if (row.askId) return <Link className="badge badge-attention" href={`/decisions/${row.askId}`}><Icon name="person" />Needs your answer</Link>;
   switch (row.request?.status) {
     case undefined: return <Badge kind="outline" icon="circle">Not started</Badge>;
@@ -45,19 +46,22 @@ function RequirementRow({ row }: { row: Row }) {
     <LiveRow className={row.askId ? "row-attention" : undefined} signature={`${row.request?.status}${row.askId}${row.stories.map((s) => s.issue?.number).join()}`}>
       <td><span className="ref" title={row.requirement.text}>{row.requirement.ref}</span></td>
       <td><Progress row={row} /></td>
-      <td className="cell-wide">
-        {row.stories.length === 0 ? <span className="cell-empty">—</span> : (
-          <div className="cell-stack">
-            {row.stories.map((s) => (
-              <div key={s.id}>
-                <Link href={`/stories/${s.id}`}>{storyTitle(s)}</Link>
-                {s.issue && <> <IssueLink issue={s.issue} short /></>}
-              </div>
-            ))}
-          </div>
-        )}
-      </td>
+      <td className="cell-wide"><StoryLinks stories={row.stories} /></td>
     </LiveRow>
+  );
+}
+
+function StoryLinks({ stories }: { stories: Item["stories"] }) {
+  if (stories.length === 0) return <span className="cell-empty">—</span>;
+  return (
+    <div className="cell-stack">
+      {stories.map((s) => (
+        <div key={s.id}>
+          <Link href={`/stories/${s.id}`}>{storyTitle(s)}</Link>
+          {s.issue && <> <IssueLink issue={s.issue} short /></>}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -77,13 +81,23 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   const { status } = request;
   const working = status === "open";
   const writing = status === "writing";
-  const waitingOn = requirements.filter((r) => r.askId).length;
+  // A brief on the epic path has no PRD: it is one epic, whose stories are written from the brief itself.
+  const epicPath = request.path === "epic";
+  const epic = epicPath ? epics[0] : undefined;
+  const own = epic?.items[0];
+  const items: Item[] = epicPath ? (own ? [own] : []) : requirements;
+  const waitingOn = items.filter((r) => r.askId).length;
   const written = requirements.filter((r) => r.request?.status === "stories_ready").length;
   // Anything a worker will move along without a person. An answered question waits for the worker too.
   const live = working || writing || (status === "needs_human" && !ask);
-  const words = working && approvalPending ? "Recording your approval" : working && prd?.approvedAt ? (epics.length ? "Publishing the stories" : "Planning the epics") : STATUS[status];
-  const title = prd?.content.title ?? "PRD not written yet";
+  const words =
+    working && approvalPending ? "Recording your approval"
+    : working && epicPath ? (epic ? "Publishing the stories" : "Naming the epic")
+    : working && prd?.approvedAt ? (epics.length ? "Publishing the stories" : "Planning the epics")
+    : STATUS[status];
+  const title = epicPath ? (epic?.epic.title ?? "Epic not named yet") : (prd?.content.title ?? "PRD not written yet");
   const steps = briefSteps({
+    path: request.path,
     status,
     submitted: when(request.createdAt),
     prd: prd ? { version: prd.version, approved: prd.approvedAt !== null, audited: prd.audit !== null } : null,
@@ -91,7 +105,8 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
     ask: ask?.type ?? null,
     approvalPending,
     epics: epics.length,
-    requirements: requirements.map((r) => ({ status: r.request?.status ?? null, waiting: r.askId !== null })),
+    requirements: items.map((r) => ({ status: r.request?.status ?? null, waiting: r.askId !== null })),
+    stories: items.reduce((n, r) => n + r.stories.length, 0),
   });
 
   return (
@@ -120,6 +135,11 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
             <Callout kind="info" icon="spinner" spin title="Waiting for a person.">The question has been answered and is waiting for the worker.</Callout>
           ) : working ? (
             <Callout kind="info" icon="spinner" spin title={`${words}.`} />
+          ) : writing && own?.askId ? (
+            <Callout
+              kind="warning" icon="person" title="The stories need your answer before they can be written."
+              actions={<Link className="btn btn-primary" href={`/decisions/${own.askId}`}>Answer the question<Icon name="arrow" /></Link>}
+            />
           ) : writing && waitingOn > 0 ? (
             <Callout kind="warning" icon="person" title="Stories are being written." actions={<a className="btn btn-sm" href="#stories">Go to the requirements</a>}>
               {waitingOn === 1 ? "1 requirement is" : `${waitingOn} requirements are`} waiting for a person, below.
@@ -127,7 +147,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
           ) : writing ? (
             <Callout kind="info" icon="spinner" spin title="Stories are being written." />
           ) : status === "published" ? (
-            <Callout kind="success" title="Published as proposed issues.">Each epic is an issue, with its stories as sub-issues. Nothing is built from a story until a person approves it on GitHub, and nothing is ever built from an epic.</Callout>
+            <Callout kind="success" title="Published as proposed issues.">{epicPath ? "The epic is an issue" : "Each epic is an issue"}, with its stories as sub-issues. Nothing is built from a story until a person approves it on GitHub, and nothing is ever built from an epic.</Callout>
           ) : status === "rejected" ? (
             <Callout kind="error" icon="x-circle" live={false} title="Rejected." />
           ) : (
@@ -138,8 +158,22 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
 
       <div className="split section">
         <div className="split-main">
-          <LiveSection signature={prd ? `${prd.version}${prd.approvedAt?.getTime() ?? ""}${prd.audit?.verdict ?? ""}` : "none"}>
-            {prd ? (
+          <LiveSection signature={epicPath ? `epic${epic?.epic.id ?? ""}${epic?.issue?.number ?? ""}` : prd ? `${prd.version}${prd.approvedAt?.getTime() ?? ""}${prd.audit?.verdict ?? ""}` : "none"}>
+            {epic ? (
+              <section className="card" id="epic">
+                <div className="card-header">
+                  <h2 className="card-title">Epic</h2>
+                  {epic.issue ? <IssueLink issue={epic.issue} /> : status !== "rejected" && <Badge kind="neutral" icon="circle">Not published yet</Badge>}
+                </div>
+                <div className="card-body stack">
+                  <h3 className="card-title">{epic.epic.title}</h3>
+                  <p>{epic.epic.summary}</p>
+                </div>
+                <div className="card-footer">This brief is small enough to be one epic, so it has no PRD. Its stories are written from the brief itself.</div>
+              </section>
+            ) : epicPath ? (
+              <Empty compact title="Epic not named yet">It appears here when the planner has named it. This brief is one epic, so it has no PRD.</Empty>
+            ) : prd ? (
               <section className="card" id="prd">
                 <div className="card-header">
                   <h2 className="card-title">PRD, version {prd.version}</h2>
@@ -152,6 +186,27 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
               <Empty compact title="PRD not written yet">It appears here when the analyst has written it.</Empty>
             )}
           </LiveSection>
+
+          {own?.request && (
+            <section className="section" id="stories">
+              <div className="section-header">
+                <h2 className="section-title">Stories<span className="count">{own.stories.length} written</span></h2>
+              </div>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr><th scope="col">Progress</th><th scope="col">Stories</th></tr>
+                  </thead>
+                  <tbody>
+                    <LiveRow className={own.askId ? "row-attention" : undefined} signature={`${own.request.status}${own.askId}${own.stories.map((s) => s.issue?.number).join()}`}>
+                      <td><Progress row={own} /></td>
+                      <td className="cell-wide"><StoryLinks stories={own.stories} /></td>
+                    </LiveRow>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           {requirements.length > 0 && (
             <section className="section" id="stories">
@@ -191,6 +246,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
               <dl className="dl-grid">
                 <dt>Submitted</dt><dd>{when(request.createdAt)} UTC</dd>
                 {request.repo && <><dt>Repository</dt><dd className="mono">{request.repo}</dd></>}
+                {epicPath && <><dt>Path</dt><dd>One epic, no PRD</dd></>}
                 {prd && <><dt>PRD</dt><dd>Version {prd.version}</dd></>}
                 {prd?.approvedAt && <><dt>Approved by</dt><dd>{approver?.login ?? "a person"}</dd></>}
                 <dt>Agent cost so far</dt><dd className="mono">${costUsd.toFixed(4)}</dd>

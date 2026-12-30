@@ -81,6 +81,7 @@ A brief is a rough description of what you need: a paragraph, meeting notes, an 
 ```bash
 pnpm request --brief "Warehouse leads need to reprint shipping labels for packed orders."
 pnpm request --brief --file /path/to/brief.txt --repo owner/name   # --repo is needed when HEPH_REPOS lists more than one
+pnpm request --brief --epic "Let customers cancel an order before it ships."   # a small brief: one epic and its stories, with no PRD
 ```
 
 The Intake Analyst writes a PRD with numbered requirements. If the brief is too vague, contradicts itself or is not a request for new behaviour, it first asks up to five questions, once; you answer them in the Decision Inbox, and anything you leave unanswered becomes an open question in the PRD. The Requirements Auditor then compares the PRD with the brief, and the analyst redrafts from its findings, up to three drafts.
