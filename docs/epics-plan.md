@@ -130,10 +130,10 @@ Each one leaves `main` working, has tests, and is checked in a browser where it 
 Written when PR 5 was done, 2026-12-30.
 
 - **Open question 5 was never confirmed.** As built: `pnpm request "..."` makes a plain request with no epic, and it is not published. Only briefs get epics.
-- **Rejecting the request of a one-epic brief rejects the brief.** I chose this in PR 3 without asking. The other choice is to stop the brief and ask the person again.
+- **A one-epic brief is never rejected by the factory** (the owner's rule, 2026-12-30: nobody should have to start over). As built: the brief always gets its epic. If its request stops, the person can correct it and continue from there. The brief ends as rejected only when a person presses "Reject the request", and then it is not asked a second time.
 - **"Suggest one for me" is the form's default.** The owner asked for the person to be able to pick; which choice is preselected was mine.
 - **One-story epics.** Still seen on the PRD path (see Risks). No eval case or prompt change was made for it.
-- **A bug report sent as one epic stops in triage as out of scope**, every time in the end-to-end eval, although the sizer's prompt says a bug report is small enough to be one epic. The stop is correct for triage as written. Whether the factory should take bug reports as briefs is the owner's call.
+- **Bug reports stay out** (decided by the owner, 2026-12-30). A bug report sent as one epic stops in triage as out of scope, every time in the end-to-end eval, and that stays. The sizer's prompt still says a bug report is small enough to be one epic; it only decides the path, and triage stops it after.
 - **Terse requirements.** A requirement of one line often ends with a question to a person (details left TBD), and now and then the writer and reviewer disagree for three drafts and the request goes to a person. This is the same weakness plain requests have; a brief with several requirements meets it more often. See "End to end" in `evals/SCORES.md`.
 - **The end-to-end score** is recorded in `evals/SCORES.md`. Read it there, with its failures, against the "at or above 98.3%" line in the table above.
 
