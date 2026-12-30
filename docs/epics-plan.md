@@ -31,7 +31,7 @@ The owner confirmed 1, 2 and 3 as recommended on 2026-12-30, and decided 4 the o
 2. **Is each requirement in exactly one epic?** Recommend yes. It keeps traceability simple: a story has one requirement, a requirement has one epic. Needed for PR 2.
 3. **What does approving an epic issue on GitHub mean?** Recommend nothing: an epic is never built. It carries a `factory:epic` label, and the build workflow skips any issue with that label even if someone adds the approved label. People approve stories one at a time, as today. Needed for PR 2.
 4. **Can the person pick the path on the form and skip the suggestion?** Recommended not now; the owner decided yes. As built in PR 4: the form offers "Suggest one for me" (the default), "PRD first" and "One epic", and the command line takes `--prd` or `--epic`. A brief stops for the path only when none was picked.
-5. **Requests from the command line (`pnpm request "..."`)** are unchanged: no epic, not published. `pnpm request --brief` follows the new flow. Confirm.
+5. **Requests from the command line (`pnpm request "..."`)** are unchanged: no epic, not published. `pnpm request --brief` follows the new flow. Confirmed by the owner on 2026-12-30, for now.
 
 ## How it works
 
@@ -129,9 +129,9 @@ Each one leaves `main` working, has tests, and is checked in a browser where it 
 
 Written when PR 5 was done, 2026-12-30.
 
-- **Open question 5 was never confirmed.** As built: `pnpm request "..."` makes a plain request with no epic, and it is not published. Only briefs get epics.
+- **Open question 5 is decided** (the owner, 2026-12-30): leave it as built for now, and change it later if needed. `pnpm request "..."` makes a plain request with no epic, and it is not published. Only briefs get epics.
 - **A one-epic brief is never rejected by the factory** (the owner's rule, 2026-12-30: nobody should have to start over). As built: the brief always gets its epic. If its request stops, the person can correct it and continue from there. The brief ends as rejected only when a person presses "Reject the request", and then it is not asked a second time.
-- **"Suggest one for me" is the form's default.** The owner asked for the person to be able to pick; which choice is preselected was mine.
+- **"Suggest one for me" is the form's default** (confirmed by the owner, 2026-12-30). A brief sent without choosing a path stops once for the suggestion, which costs one click; it never goes down a path nobody chose.
 - **One-story epics.** Still seen on the PRD path (see Risks). No eval case or prompt change was made for it.
 - **Bug reports stay out** (decided by the owner, 2026-12-30). A bug report sent as one epic stops in triage as out of scope, every time in the end-to-end eval, and that stays. The sizer's prompt still says a bug report is small enough to be one epic; it only decides the path, and triage stops it after.
 - **Terse requirements.** A requirement of one line often ends with a question to a person (details left TBD), and now and then the writer and reviewer disagree for three drafts and the request goes to a person. This is the same weakness plain requests have; a brief with several requirements meets it more often. See "End to end" in `evals/SCORES.md`.
