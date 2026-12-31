@@ -8,6 +8,7 @@ import { Breadcrumbs, Callout, PageHeader, when } from "../../ui/parts";
 import { DecisionState } from "../../ui/status";
 import { AnswersForm, Reject } from "./answers-form";
 import { DecisionForm } from "./decision-form";
+import { guide } from "../guide";
 import { label } from "../labels";
 import { PrdForm } from "./prd-form";
 import { PathForm } from "./path-form";
@@ -24,19 +25,25 @@ export default async function DecisionPage({ params }: { params: Promise<{ id: s
   const brief = request.workflow === "intake";
   const subject = brief ? "brief" : request.requirementId ? "requirement" : "request";
   const can = (action: string) => ask.options.some((o) => o.key === action);
-  const why = `Stopped because: ${label(ask.type)}`;
+  const g = guide(ask.type);
   const suggestion = ask.context as { suggested?: string; reason?: string };
-  const foundTitle = prd && !prd.approvedAt ? "What the auditor found in the PRD" : "What was found";
+  const foundTitle = prd && !prd.approvedAt ? "What the check found in the PRD" : "What was found";
   return (
     <div className="page">
-      <Breadcrumbs trail={[{ href: "/decisions", label: "Decisions" }]} current={why} />
+      <Breadcrumbs trail={[{ href: "/decisions", label: "Waiting on you" }]} current={g.label} />
       <PageHeader
-        eyebrow={<><DecisionState ask={ask} /><span>{why}</span></>}
+        eyebrow={<><DecisionState ask={ask} /><span>{g.label}</span></>}
         title={ask.question}
         actions={briefId && <Link className="btn" href={`/briefs/${briefId}`}>Back to the brief</Link>}
       />
       <div className="split">
         <div className="split-main">
+          {ask.status === "open" && (
+            <section className="guide" aria-label="What happened and what you can do">
+              <div><h2 className="guide-title">What happened</h2><p>{g.happened}</p></div>
+              <div><h2 className="guide-title">What you can do</h2><p>{g.todo}</p></div>
+            </section>
+          )}
           {ask.status !== "open" ? (
             <Callout kind={ask.status === "withdrawn" ? undefined : "success"} icon={ask.status === "withdrawn" ? "ban" : undefined}>
               Answered: {label(ask.decision ?? ask.status)}{ask.decidedBy ? ` by ${ask.decidedBy}` : ""}{ask.decidedAt ? ` on ${when(ask.decidedAt)} UTC` : ""}.

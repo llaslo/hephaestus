@@ -45,20 +45,17 @@ interface Checkpoint extends Record<string, unknown> {
 
 /** Why the workflow needs a person, worded for the person who must act. */
 const QUESTIONS = {
-  vague: "The request does not say what should be built or how anyone could test it. What specific capability and outcome do you want?",
-  conflict: "The request states rules that cannot all be true. Which rule does the business actually want?",
-  security:
-    "The request would weaken security or expose personal data. Should it be built at all? Usually the answer is to reject it; if it must be built, write it with the safeguards it needs.",
-  "out-of-scope":
-    "This is not a request for new behaviour (for example a bug report or a question). Should it be handled elsewhere, or rewritten as a feature request?",
-  judgment: "The reviewer found a decision only a person can make. What should the request say?",
-  open_questions:
-    "The stories leave details undecided (marked TBD). Fill them in, or confirm the stories as they are, before they are published.",
-  draft_cap: `The reviewer still found problems after ${MAX_ROUNDS} drafts. Is the request missing something the story needs?`,
-  escalation_cap: "An agent could not produce a usable answer, even on a larger model. How should the request be reworded?",
-  runtime_failure: "The agent runtime kept failing. Should this be retried once the cause is fixed?",
-  budget: "The next step could exceed this request's budget. Should the budget be raised, or the request made smaller?",
-  internal_error: "Hephaestus kept hitting internal errors, described in the worker log. Should this be retried once they are fixed?",
+  vague: "This request does not say clearly enough what should be built. What exactly do you want, and how would someone check that it works?",
+  conflict: "This request contains rules that contradict each other. Which one is right?",
+  security: "This request would weaken security or expose personal data. Should it be built at all?",
+  "out-of-scope": "This does not read as something new to build: it looks like a bug report or a question. Can you reword it as a feature, or should it be handled somewhere else?",
+  judgment: "A decision is needed that only you can make before this story can be finished. What should it be?",
+  open_questions: "The stories are written, but they needed details the request did not give. Can you fill them in?",
+  draft_cap: `${MAX_ROUNDS} attempts at this story each had problems, so the request is probably missing something. Can you add what is missing?`,
+  escalation_cap: "The agents could not produce a usable result for this, even after trying a stronger model. Can you reword the request?",
+  runtime_failure: "The AI service kept failing, so this work paused. Nothing is wrong with your request. Should it try again?",
+  budget: "The next step could go over the spending limit for one piece of work. Should it continue with a fresh limit, or should the request be made smaller?",
+  internal_error: "Hephaestus itself kept failing on this. Nothing is wrong with your request. Should it try again?",
 } as const;
 
 interface Stop {

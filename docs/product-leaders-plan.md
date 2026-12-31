@@ -1,6 +1,6 @@
 # Product leaders plan
 
-Status: planned on 2026-12-31. Nothing is built yet. The owner answered the ten questions the first draft left open the same day; they are decisions P14 to P23 below.
+Status: planned on 2026-12-31. PR 1 is done (2026-12-31); PR 2 is next. The owner answered the ten questions the first draft left open the same day; they are decisions P14 to P23 below.
 
 ## Goal
 
@@ -131,7 +131,7 @@ Each one leaves `main` working, has tests, and is checked in a browser where it 
 
 | PR | Contents | Done when |
 |---|---|---|
-| 1 | The inbox, the count in the navigation, the banner on a brief, the three states, "publishing next", and the fixed questions reworded. No agent changes. | A person who has never seen the system can find what is waiting and open it in one click. Existing tests pass. |
+| 1 (done) | The inbox, the count in the navigation, the banner on a brief, the three states, "publishing next", and the fixed questions reworded. No agent changes. | A person who has never seen the system can find what is waiting and open it in one click. Existing tests pass. |
 | 2 | The explainer: output schema, `explanationGate`, eval suite, prompt v1, run at each wording stop and for the analyst's questions, and stored. Not shown yet. | Suite at 95% or higher. A failed explainer never blocks a stop (tested). |
 | 3 | The decision page with highlights, labels, explanations and examples, for kicked-back requests and for the analyst's questions; the `reword` action; the request run again from triage; a reworded requirement making a new PRD version that is approved again. | In a browser: a vague request is highlighted, an example is chosen and edited, and the request goes on to stories. A reworded requirement stops for the PRD's approval and then only that requirement is written again. End-to-end score not below the recorded one. |
 | 4 | Confirm before publishing: the `publish` decision and its page. | A finished brief publishes nothing until confirmed. Tests cover confirm, reject, and a repeat after a failure. |

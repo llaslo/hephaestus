@@ -30,7 +30,7 @@ export interface Progress {
 const FINISHED: ReadonlySet<string | null> = new Set(["stories_ready", "rejected"]);
 
 const pick = (waiting: boolean, current: boolean, done: boolean): StepState => (waiting ? "waiting" : current ? "current" : done ? "done" : "upcoming");
-const person = "Waiting for a person";
+const person = "Waiting on you";
 
 /**
  * A brief's stages, each as done, in progress, waiting for a person, or still to come: six with a PRD,
@@ -104,7 +104,7 @@ function prdSteps(p: Progress): Step[] {
     { label: "Brief submitted", state: "done", note: `${p.submitted} UTC` },
     (() => {
       const state = pick(p.ask === "clarify", !prd && (status === "open" || idle), prd !== null);
-      return { label: "PRD drafted", state, note: state === "waiting" ? person : state === "current" ? "The analyst is writing" : state === "done" ? `Version ${prd!.version}` : "" };
+      return { label: "PRD drafted", state, note: state === "waiting" ? person : state === "current" ? "The PRD is being written" : state === "done" ? `Version ${prd!.version}` : "" };
     })(),
     (() => {
       const state = pick(p.ask === "prd_approval" || p.ask === "prd_draft_cap", prd !== null && !approved && (status === "open" || idle), approved);
@@ -113,7 +113,7 @@ function prdSteps(p: Progress): Step[] {
     })(),
     (() => {
       const state = pick(status === "writing" && waitingOn > 0, status === "writing" || planning, allFinished || status === "published" || publishing);
-      return { label: "Stories written", state, note: state === "waiting" ? `${waitingOn} waiting for a person` : state === "upcoming" ? "" : planning ? "Planning the epics" : count };
+      return { label: "Stories written", state, note: state === "waiting" ? `${waitingOn} waiting on you` : state === "upcoming" ? "" : planning ? "Planning the epics" : count };
     })(),
     (() => {
       const state = pick(p.ask === "untraced" || p.ask === "no_stories", publishing, status === "published");

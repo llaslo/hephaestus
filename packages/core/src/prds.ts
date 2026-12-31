@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Db } from "./db/client.js";
-import { decisionRequests, epics as epicsTable, operations, prds, requests, users, workflowRuns, type PrdVersion } from "./db/schema.js";
+import { decisionRequests, epics as epicsTable, operations, prds, requests, users, workflowRuns, type PrdVersion, type Request } from "./db/schema.js";
 import { briefEpics, briefStories } from "./delivery.js";
 import type { Prd } from "./schemas.js";
 
@@ -78,9 +78,9 @@ export async function briefView(db: Db, requestId: string) {
 }
 
 /** Briefs, newest first, each with a title once it has one: its newest PRD's, or its epic's when it has no PRD. */
-export async function briefList(db: Db, limit = 100) {
-  const rows = await db.select().from(requests).where(eq(requests.workflow, "intake")).orderBy(desc(requests.createdAt)).limit(limit);
-  if (!rows.length) return [];
+/** What each brief is called: its epic's title on the epic path, its latest PRD's title otherwise. Briefs with neither yet are left out. */
+export async function briefTitles(db: Db, rows: Pick<Request, "id" | "path">[]): Promise<Map<string, string>> {
+  if (!rows.length) return new Map();
   const versions = await db
     .select({ requestId: prds.requestId, version: prds.version, title: prds.content })
     .from(prds)
@@ -90,6 +90,21 @@ export async function briefList(db: Db, limit = 100) {
     .select({ requestId: epicsTable.requestId, title: epicsTable.title })
     .from(epicsTable)
     .where(and(inArray(epicsTable.requestId, rows.filter((r) => r.path === "epic").map((r) => r.id)), eq(epicsTable.position, 0)));
-  const titles = new Map([...named.map((e) => [e.requestId, e.title] as const), ...versions.map((v) => [v.requestId, v.title.title] as const)]);
-  return rows.map((request) => ({ request, title: titles.get(request.id) ?? null }));
+  return new Map([...named.map((e) => [e.requestId, e.title] as const), ...versions.map((v) => [v.requestId, v.title.title] as const)]);
+}
+
+/** Every brief, newest first, with its title and how many questions about it, or about a request made from it, wait for a person. */
+export async function briefList(db: Db, limit = 100) {
+  const rows = await db.select().from(requests).where(eq(requests.workflow, "intake")).orderBy(desc(requests.createdAt)).limit(limit);
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.id);
+  const asks = await db
+    .select({ id: requests.id, parent: requests.parentRequestId })
+    .from(decisionRequests)
+    .innerJoin(requests, eq(requests.id, decisionRequests.requestId))
+    .where(and(eq(decisionRequests.status, "open"), or(inArray(requests.id, ids), inArray(requests.parentRequestId, ids))));
+  const waiting = new Map<string, number>();
+  for (const a of asks) waiting.set(a.parent ?? a.id, (waiting.get(a.parent ?? a.id) ?? 0) + 1);
+  const titles = await briefTitles(db, rows);
+  return rows.map((request) => ({ request, title: titles.get(request.id) ?? null, waiting: waiting.get(request.id) ?? 0 }));
 }

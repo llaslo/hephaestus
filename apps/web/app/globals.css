@@ -774,3 +774,25 @@ tr[data-flash] td { animation: live-flash-bg var(--dur-slow) var(--ease) 1; }
   tr[data-flash] td { animation: none; background-color: var(--accent-soft); }
   .step[data-flash] .step-marker { animation: none; }
 }
+
+/* A state badge (working, waiting on you, done) with what is going on in words beside it. */
+.status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.status-detail { font-size: var(--text-sm); color: var(--text-2); }
+
+/* The inbox: one row per question waiting on a person, each with the one button that answers it. */
+.inbox { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-3); }
+.inbox-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); margin: 0; padding: var(--space-4) var(--space-5); background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-lg); box-shadow: var(--shadow-xs); }
+.inbox-text { flex: 1 1 24rem; min-width: 0; display: grid; gap: var(--space-1); }
+.inbox-kicker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: var(--text-sm); font-weight: 600; color: var(--accent-text); }
+.inbox-kicker .icon { width: 0.9375rem; height: 0.9375rem; }
+.inbox-age { font-weight: 400; color: var(--text-3); }
+.inbox-age::before { content: "·"; margin-right: var(--space-2); }
+.inbox-title { font-size: var(--text-base); font-weight: 600; color: var(--text); text-decoration: none; max-width: var(--measure); }
+.inbox-title:hover { text-decoration: underline; }
+.inbox-context { font-size: var(--text-sm); color: var(--text-2); max-width: var(--measure); overflow-wrap: anywhere; }
+.inbox-item > .btn { flex: none; }
+
+/* On a question's page: what happened and what the person can do, side by side. */
+.guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4) var(--space-6); margin-bottom: var(--space-6); padding: var(--space-4) var(--space-5); border: 1px solid var(--accent-border); border-radius: var(--radius-lg); background: var(--accent-soft); }
+.guide-title { margin-bottom: var(--space-1); font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent-text); }
+.guide p { max-width: var(--measure); }

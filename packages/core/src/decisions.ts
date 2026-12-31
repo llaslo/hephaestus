@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./db/client.js";
 import { BRIEF_PATHS, decisionRequests, prds, requests, requirements, storyDrafts, users, workflowRuns, type DecisionRequest, type User } from "./db/schema.js";
@@ -7,7 +7,7 @@ import { prdGate } from "./gates/prd.js";
 import { findSecrets, REDACTED } from "./gates/secrets.js";
 import { storyGate } from "./gates/story.js";
 import { isAllowed, type AllowList } from "./auth.js";
-import { canonicalJson, latestPrd, prdHash, type Answer } from "./prds.js";
+import { briefTitles, canonicalJson, latestPrd, prdHash, type Answer } from "./prds.js";
 import { MAX_QUESTIONS, PrdSchema } from "./schemas.js";
 
 /** Stops caused by the factory rather than by what the request says. "Continue" fits only these. */
@@ -279,11 +279,24 @@ export async function decisionView(db: Db, decisionId: string) {
   };
 }
 
+/**
+ * Every open question, and the latest `limit` that are no longer open, newest first. An open question is
+ * never left out, however old it is and however many were answered since: it is what is waiting on a person.
+ * Each comes with the request it is about and the brief that request belongs to: the request itself when it
+ * is a brief, its parent when it was made from one, and null for a plain request.
+ */
 export async function decisionInbox(db: Db, limit = 100) {
-  return db
-    .select({ ask: decisionRequests, request: requests })
-    .from(decisionRequests)
-    .innerJoin(requests, eq(requests.id, decisionRequests.requestId))
-    .orderBy(desc(decisionRequests.createdAt))
-    .limit(limit);
+  const pick = (open: boolean) =>
+    db
+      .select({ ask: decisionRequests, request: requests })
+      .from(decisionRequests)
+      .innerJoin(requests, eq(requests.id, decisionRequests.requestId))
+      .where(open ? eq(decisionRequests.status, "open") : ne(decisionRequests.status, "open"))
+      .orderBy(desc(decisionRequests.createdAt));
+  const rows = [...(await pick(true)), ...(await pick(false).limit(limit))].sort((a, b) => b.ask.createdAt.getTime() - a.ask.createdAt.getTime());
+  const briefIds = [...new Set(rows.flatMap(({ request }) => (request.workflow === "intake" ? [request.id] : request.parentRequestId ? [request.parentRequestId] : [])))];
+  const briefs = briefIds.length ? await db.select().from(requests).where(inArray(requests.id, briefIds)) : [];
+  const titles = await briefTitles(db, briefs);
+  const byId = new Map(briefs.map((b) => [b.id, { id: b.id, title: titles.get(b.id) ?? null, body: b.body }]));
+  return rows.map((row) => ({ ...row, brief: byId.get(row.request.workflow === "intake" ? row.request.id : (row.request.parentRequestId ?? "")) ?? null }));
 }

@@ -5,7 +5,7 @@ import { requireUser } from "../../lib/session";
 import { Icon } from "../ui/icons";
 import { Live } from "../ui/live";
 import { Empty, PageHeader, when } from "../ui/parts";
-import { RequestStatus } from "../ui/status";
+import { RequestStatus, stateOf } from "../ui/status";
 import { PATHS } from "./paths";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ const SubmitLink = () => <Link className="btn btn-primary" href="/briefs/new"><I
 export default async function BriefsPage() {
   await requireUser();
   const briefs = await briefList(db);
-  const moving = briefs.some(({ request }) => request.status === "open" || request.status === "writing");
+  const moving = briefs.some(({ request, waiting }) => stateOf(request.status, waiting) === "working");
   return (
     <div className="page">
       <PageHeader
@@ -32,14 +32,14 @@ export default async function BriefsPage() {
               <tr><th scope="col">Brief</th><th scope="col">Path</th><th scope="col">Status</th><th scope="col">Submitted (UTC)</th></tr>
             </thead>
             <tbody>
-              {briefs.map(({ request, title }) => (
-                <tr key={request.id} className={request.status === "needs_human" ? "row-attention" : undefined}>
+              {briefs.map(({ request, title, waiting }) => (
+                <tr key={request.id} className={stateOf(request.status, waiting) === "waiting" ? "row-attention" : undefined}>
                   <td className="cell-wide">
                     <Link className="cell-primary" href={`/briefs/${request.id}`}>{title ?? `${request.body.slice(0, 110)}${request.body.length > 110 ? "…" : ""}`}</Link>
                     {request.repo && <span className="cell-sub">{request.repo}</span>}
                   </td>
                   <td>{request.path ? PATHS[request.path].name : <span className="cell-empty">Not chosen yet</span>}</td>
-                  <td><RequestStatus status={request.status} /></td>
+                  <td><RequestStatus status={request.status} waiting={waiting} /></td>
                   <td className="cell-time">{when(request.createdAt)}</td>
                 </tr>
               ))}
