@@ -134,17 +134,22 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-in (integration)", async () => 
   it("a brief needs a session, is refused politely when it cannot be used, and is saved without its credentials", async () => {
     vi.stubEnv("HEPH_REPOS", "acme/shop");
     vi.stubEnv("HEPH_FINGERPRINT_KEY", "f".repeat(32));
-    const brief = (text: string, repo = "acme/shop", path = "") => {
+    const core = await import("@hephaestus/core");
+    const tag = Math.random().toString(36).slice(2, 8);
+    const project = (name: string, issuesRepo: string | null) => core.createProject(db, { name: `${name} ${tag}`, description: "", context: "", repos: [], issuesRepo }, null, ["acme/shop"]);
+    const [shop, bare] = [await project("Shop", "acme/shop"), await project("Bare", null)];
+    const brief = (text: string, projectId = shop.id, path = "") => {
       const form = new FormData();
       form.set("brief", text);
-      form.set("repo", repo);
+      form.set("project", projectId);
       form.set("path", path);
       return actions.submitBriefAction({}, form);
     };
     await expect(brief("Leads need to reprint labels.")).rejects.toThrow("redirect /login");
     await signIn();
     expect(await brief("   ")).toEqual({ error: "The brief is empty.", text: "   " });
-    expect(await brief("Reprint labels.", "someone/else")).toMatchObject({ error: "Choose a repository that Hephaestus watches." });
+    expect(await brief("Reprint labels.", "no-such-project")).toMatchObject({ error: "Choose a project." });
+    expect((await brief("Reprint labels.", bare.id)).error).toContain("has no repository for its issues yet");
 
     const to = await brief("Leads need to reprint labels. Test login password: hunter2secret").catch((err: Error) => err.message);
     const id = /^redirect \/briefs\/([0-9a-f-]{36})\?removed=1$/.exec(String(to))?.[1];
@@ -153,9 +158,11 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-in (integration)", async () => 
     const view = await briefView(db, id!);
     const user = await sessionUser(db, jar.get(sessionCookie()), allowList(`${ALICE}`));
     // No path was picked, so an agent will suggest one.
-    expect(view!.request).toMatchObject({ workflow: "intake", source: "web", repo: "acme/shop", status: "open", path: null, submittedByUserId: user!.id });
-    expect(await brief("Reprint labels.", "acme/shop", "both")).toMatchObject({ error: "Choose a path, or let an agent suggest one." });
-    const picked = String(await brief("Change the checkout button to say Place order.", "acme/shop", "epic").catch((err: Error) => err.message));
+    expect(view!.request).toMatchObject({ workflow: "intake", source: "web", repo: "acme/shop", status: "open", path: null, submittedByUserId: user!.id, projectId: shop.id });
+    // The lists and the next brief start in the project this one went to.
+    expect(user!.currentProjectId).toBe(shop.id);
+    expect(await brief("Reprint labels.", shop.id, "both")).toMatchObject({ error: "Choose a path, or let an agent suggest one." });
+    const picked = String(await brief("Change the checkout button to say Place order.", shop.id, "epic").catch((err: Error) => err.message));
     const pickedId = /^redirect \/briefs\/([0-9a-f-]{36})$/.exec(picked)?.[1];
     expect((await briefView(db, pickedId!))!.request.path).toBe("epic");
     expect(view!.request.body).toBe("Leads need to reprint labels. Test login password: [REDACTED]");

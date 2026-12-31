@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "./db/client.js";
-import { requests, storyDrafts, type BriefPath, type Request, type RequestWorkflow, type StoryDraft } from "./db/schema.js";
+import { projects, requests, storyDrafts, type BriefPath, type Request, type RequestWorkflow, type StoryDraft } from "./db/schema.js";
 import type { GateVerdict } from "./gates.js";
 import { fingerprintSecrets, leakGate, redact } from "./gates/secrets.js";
 
@@ -22,7 +22,7 @@ const keyId = (key: string) => createHmac("sha256", key).update("hephaestus fing
  */
 export async function submitRequest(
   db: Db,
-  input: { text: string; source: string; repo?: string; workflow?: RequestWorkflow; path?: BriefPath; userId?: string },
+  input: { text: string; source: string; repo?: string; workflow?: RequestWorkflow; path?: BriefPath; userId?: string; projectId?: string },
   fingerprintKey: string | undefined,
 ): Promise<{ request: Request; removed: number }> {
   const text = input.text.trim();
@@ -33,10 +33,13 @@ export async function submitRequest(
   if (secrets.length && !fingerprintKey) {
     throw new RequestError("the request contains credentials or email addresses: remove them, or set HEPH_FINGERPRINT_KEY");
   }
+  // Without a project named, it goes to the first one: with one project, nobody has to choose.
+  const projectId = input.projectId ?? (await db.select({ id: projects.id }).from(projects).orderBy(asc(projects.createdAt), asc(projects.id)).limit(1))[0]?.id;
   const [request] = await db
     .insert(requests)
     .values({
       body,
+      projectId,
       source: input.source,
       repo: input.repo,
       workflow: input.workflow ?? "refine",

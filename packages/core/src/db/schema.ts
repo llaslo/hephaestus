@@ -15,6 +15,7 @@ import {
   check,
   index,
   uniqueIndex,
+  primaryKey,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
@@ -92,8 +93,43 @@ export const users = pgTable(
     name: text("name"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     lastSignedInAt: timestamp("last_signed_in_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The project this person last worked in: what the lists show and a new brief starts in. */
+    currentProjectId: uuid("current_project_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
   },
   (t) => [uniqueIndex("users_github_id_uq").on(t.githubId)],
+);
+
+/**
+ * A product that briefs are written for. Its description and context are background for the agents;
+ * its repositories say what the product is made of. Everyone who can sign in sees every project.
+ */
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    /** Detailed background about the product, in the owner's words. */
+    context: text("context").notNull().default(""),
+    /** The repository its epics and stories are published to, as issues. Null until someone chooses one. */
+    issuesRepo: text("issues_repo"),
+    /** Who created it. Null for the project made from the installation's settings. */
+    ownerUserId: uuid("owner_user_id").references((): AnyPgColumn => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("projects_name_uq").on(sql`lower(${t.name})`)],
+);
+
+/** The GitHub repositories a project's product lives in. They describe the product; a story is not sent to one of them. */
+export const projectRepos = pgTable(
+  "project_repos",
+  {
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    repo: text("repo").notNull(),
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.repo] })],
 );
 
 /** A signed-in browser. Only a hash of the cookie is stored (keyed with HEPH_SESSION_KEY when that is set), so a copy of this table signs no one in. */
@@ -135,6 +171,8 @@ export const requests = pgTable(
     originalBody: text("original_body"),
     source: text("source").notNull(), // e.g. "cli"
     workflow: text("workflow").$type<RequestWorkflow>().notNull().default("refine"),
+    /** The project it belongs to. A request made from a brief belongs to the brief's project. */
+    projectId: uuid("project_id").references((): AnyPgColumn => projects.id),
     /** Who submitted it, when that was a signed-in person. */
     submittedByUserId: uuid("submitted_by_user_id").references(() => users.id),
     /** Set on a request made from one requirement of an approved PRD: the requirement, and the brief it belongs to. */
@@ -159,6 +197,7 @@ export const requests = pgTable(
     // One request per requirement, however often the fan-out runs.
     uniqueIndex("requests_requirement_uq").on(t.requirementId),
     index("requests_parent_idx").on(t.parentRequestId),
+    index("requests_project_idx").on(t.projectId, t.createdAt),
     // An epic without a PRD gets one request, however often the fan-out runs.
     uniqueIndex("requests_epic_uq").on(t.epicId).where(sql`epic_id is not null and requirement_id is null`),
     check("requests_path_ck", sql`${t.path} in ('prd', 'epic')`),
@@ -408,6 +447,7 @@ export type Operation = typeof operations.$inferSelect;
 export type NewOperation = typeof operations.$inferInsert;
 export type Story = typeof stories.$inferSelect;
 export type User = typeof users.$inferSelect;
+export type Project = typeof projects.$inferSelect;
 export type DecisionRequest = typeof decisionRequests.$inferSelect;
 export type Request = typeof requests.$inferSelect;
 export type StoryDraft = typeof storyDrafts.$inferSelect;

@@ -17,7 +17,7 @@ const FINISHED: ReadonlySet<Request["status"]> = new Set(["stories_ready", "reje
  */
 export async function startStories(tx: Tx, brief: Request): Promise<number> {
   // The brief's removed credentials must not come back in a story either.
-  const inherited = { repo: brief.repo, workflow: "refine" as const, parentRequestId: brief.id, secretFingerprints: brief.secretFingerprints, secretKeyId: brief.secretKeyId };
+  const inherited = { repo: brief.repo, projectId: brief.projectId, workflow: "refine" as const, parentRequestId: brief.id, secretFingerprints: brief.secretFingerprints, secretKeyId: brief.secretKeyId };
   if (brief.path === "epic") {
     const [epic] = await tx.select({ id: epics.id }).from(epics).where(eq(epics.requestId, brief.id)).orderBy(asc(epics.position)).limit(1);
     if (!epic) return 0;
@@ -261,7 +261,7 @@ const isId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
  * Finished stories, newest first; or the one with this id. Only the run that finished counts:
  * earlier runs of a request hold drafts it replaced or copied.
  */
-async function finished(db: Db, opts: { id?: string; limit: number }): Promise<FinishedStory[]> {
+async function finished(db: Db, opts: { id?: string; limit: number; projectId?: string }): Promise<FinishedStory[]> {
   const brief = alias(requests, "brief");
   const rows = await db
     .select({ story: storyDrafts, request: requests, issue: stories, ref: requirements.ref, briefId: brief.id, prd: prds.content, approvedBy: users.login, epic: epics })
@@ -281,6 +281,7 @@ async function finished(db: Db, opts: { id?: string; limit: number }): Promise<F
         eq(requests.status, "stories_ready"),
         eq(workflowRuns.status, "succeeded"),
         opts.id ? eq(storyDrafts.id, opts.id) : undefined,
+        opts.projectId ? eq(requests.projectId, opts.projectId) : undefined,
       ),
     )
     .orderBy(desc(storyDrafts.approvedAt), asc(storyDrafts.featureIndex))
@@ -295,7 +296,8 @@ async function finished(db: Db, opts: { id?: string; limit: number }): Promise<F
   }));
 }
 
-export const finishedStories = (db: Db, limit = 200): Promise<FinishedStory[]> => finished(db, { limit });
+/** Finished stories, newest first: of one project, or of all of them. */
+export const finishedStories = (db: Db, limit = 200, projectId?: string): Promise<FinishedStory[]> => finished(db, { limit, projectId });
 
 export async function finishedStory(db: Db, id: string): Promise<FinishedStory | null> {
   return isId(id) ? ((await finished(db, { id, limit: 1 }))[0] ?? null) : null;

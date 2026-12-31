@@ -101,9 +101,14 @@ export async function briefTitles(db: Db, rows: Pick<Request, "id" | "path">[]):
   return new Map([...named.map((e) => [e.requestId, e.title] as const), ...versions.map((v) => [v.requestId, v.title.title] as const)]);
 }
 
-/** Every brief, newest first, with its title and how many questions about it, or about a request made from it, wait for a person. */
-export async function briefList(db: Db, limit = 100) {
-  const rows = await db.select().from(requests).where(eq(requests.workflow, "intake")).orderBy(desc(requests.createdAt)).limit(limit);
+/** Every brief, or every brief of one project, newest first, with its title and how many questions about it, or about a request made from it, wait for a person. */
+export async function briefList(db: Db, limit = 100, projectId?: string) {
+  const rows = await db
+    .select()
+    .from(requests)
+    .where(and(eq(requests.workflow, "intake"), projectId ? eq(requests.projectId, projectId) : undefined))
+    .orderBy(desc(requests.createdAt))
+    .limit(limit);
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const asks = await db

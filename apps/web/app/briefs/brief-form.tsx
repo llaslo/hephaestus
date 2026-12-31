@@ -13,10 +13,19 @@ const CHOICES = [
 
 const MAX = 20_000;
 
-export function BriefForm({ repos }: { repos: string[] }) {
+export interface BriefProject {
+  id: string;
+  name: string;
+  /** Where its issues go. Null until someone chooses one on the project's page. */
+  issuesRepo: string | null;
+}
+
+export function BriefForm({ projects, current }: { projects: BriefProject[]; current: string }) {
   const [state, action, pending] = useActionState<SubmitBriefState, FormData>(submitBriefAction, {});
   const [length, setLength] = useState(0);
-  if (!repos.length) return <Callout kind="warning">No repository is configured. Set HEPH_REPOS in .env.local and restart, then submit a brief.</Callout>;
+  const [projectId, setProjectId] = useState(current);
+  const project = projects.find((p) => p.id === projectId) ?? projects[0];
+  if (!project) return <Callout kind="warning" actions={<Link className="btn btn-primary" href="/projects/new">Create a project</Link>}>A brief belongs to a project, and there is none yet.</Callout>;
   return (
     <form action={action} className="form" data-guard>
       {state.error && <Callout kind="error" pre>{state.error}</Callout>}
@@ -30,11 +39,19 @@ export function BriefForm({ repos }: { repos: string[] }) {
         <div className="field-foot"><span /><span>{(length || (state.text ?? "").length).toLocaleString("en-US")} / {MAX.toLocaleString("en-US")}</span></div>
       </div>
       <div className="field">
-        <label className="label" htmlFor="repo">Repository</label>
-        <p className="help" id="repo-help">Its stories will be proposed in this repository, as issues.</p>
-        <select className="select select-auto" id="repo" name="repo" required defaultValue={repos[0]} aria-describedby="repo-help">
-          {repos.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
+        <label className="label" htmlFor="project">Project</label>
+        <p className="help" id="project-help">
+          {project.issuesRepo
+            ? <>Its stories will be proposed as issues in <span className="mono">{project.issuesRepo}</span>.</>
+            : <>This project has no repository for its issues yet. <Link href={`/projects/${project.id}`}>Choose one on its page</Link> before submitting.</>}
+        </p>
+        {projects.length === 1 ? (
+          <><input type="hidden" name="project" value={project.id} /><p className="field-static">{project.name}</p></>
+        ) : (
+          <select className="select select-auto" id="project" name="project" required value={project.id} onChange={(e) => setProjectId(e.target.value)} aria-describedby="project-help">
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        )}
       </div>
       <div className="field">
         <span className="label" id="path-label">Path</span>
@@ -54,7 +71,7 @@ export function BriefForm({ repos }: { repos: string[] }) {
         Nothing is built from an issue until a person approves it.
       </Callout>
       <div className="form-actions">
-        <button type="submit" className="btn btn-primary" disabled={pending} aria-busy={pending}>Submit the brief</button>
+        <button type="submit" className="btn btn-primary" disabled={pending || !project.issuesRepo} aria-busy={pending}>Submit the brief</button>
         <Link className="btn btn-ghost" href="/briefs">Cancel</Link>
       </div>
     </form>
