@@ -32,7 +32,8 @@ describe.skipIf(!url)("request-to-story workflow (integration)", async () => {
   const all = await loadTestPersonas();
   const personas = { triage: all.get("triage"), writer: all.get("story-writer"), reviewer: all.get("story-reviewer") } as RefineDeps["personas"];
 
-  async function setup(steps: Step[], opts: { text?: string; config?: Partial<Config> } = {}) {
+  /** With `explainer`, the workflow has the agent that explains a stop to the person, as production does. */
+  async function setup(steps: Step[], opts: { text?: string; config?: Partial<Config>; explainer?: boolean } = {}) {
     const { request } = await submitRequest(db, { text: opts.text ?? "Customers want to cancel orders.", source: "test" }, KEY);
     const calls: AgentTask[] = [];
     const logs: string[] = [];
@@ -40,8 +41,8 @@ describe.skipIf(!url)("request-to-story workflow (integration)", async () => {
     const hanging = new Promise<void>((r) => (hung = r));
     let release = (_: string) => {};
     const deps: RefineDeps = {
-      db, personas,
-      policy: { defaultRuntime: "managed", byPersona: { triage: "messages", "story-writer": "messages", "story-reviewer": "messages" }, byRepo: {}, pinnedRepos: [] },
+      db, personas: opts.explainer ? { ...personas, explainer: all.get("explainer") as RefineDeps["personas"]["explainer"] } : personas,
+      policy: { defaultRuntime: "managed", byPersona: { triage: "messages", "story-writer": "messages", "story-reviewer": "messages", explainer: "messages" }, byRepo: {}, pinnedRepos: [] },
       config: { HEPH_DAILY_BUDGET_USD: 1_000_000, HEPH_RUN_BUDGET_USD: 100, HEPH_MAX_LOCAL_WAIT_SECONDS: 0, HEPH_FINGERPRINT_KEY: KEY, ...opts.config } as Config,
       log: (msg, extra) => void logs.push(`${msg} ${JSON.stringify(extra)}`),
       runtimes: {
@@ -125,6 +126,77 @@ describe.skipIf(!url)("request-to-story workflow (integration)", async () => {
     expect(t.calls[3]!.prompt).toContain(`[{"type":"invention","detail":"DETAIL-revise"}]`);
     expect(new Set(t.calls.map((c) => c.model))).toEqual(new Set(["claude-sonnet-5-5"]));
     expect((await t.drafts()).map((d) => [d.round, d.review?.verdict, d.approvedAt !== null])).toEqual([[1, "revise", false], [2, "approve", true]]);
+  });
+
+  describe("explaining a stop", () => {
+    const TEXT = "Customers want to cancel orders. It should be fast.";
+    const VAGUE = JSON.stringify({ decision: "needs-human", human_reason: "vague", reason: "Fast cannot be tested." });
+    const explained = (quote: string, explanation = "Nobody could test fast.") =>
+      JSON.stringify({ problems: [{ quote, kind: "unmeasurable", explanation, examples: ["Cancelling takes at most 2 seconds.", "Cancelling takes one click."] }] });
+    const GOOD = explained("It should be fast.");
+
+    it("says what is wrong in the person's own words, and keeps it with the question", async () => {
+      const t = await setup([VAGUE, GOOD], { text: TEXT, explainer: true });
+      await t.go();
+      expect(await t.status()).toBe("needs_human");
+      const [ask] = await t.asks();
+      expect(ask).toMatchObject({
+        type: "vague",
+        context: { lastFindings: ["Fast cannot be tested."], explanation: { text: TEXT, problems: [{ quote: "It should be fast.", kind: "unmeasurable", examples: ["Cancelling takes at most 2 seconds.", "Cancelling takes one click."] }] } },
+      });
+      expect((await t.ops()).map((o) => [o.persona, o.status])).toEqual([["triage", "succeeded"], ["explainer", "succeeded"]]);
+      // The explainer is told why it stopped, what the person wrote and what was found.
+      expect(t.calls[1]!.prompt).toContain("Why the work stopped: vague");
+      expect(t.calls[1]!.prompt).toContain(TEXT);
+      expect(t.calls[1]!.prompt).toContain("Fast cannot be tested.");
+      // Kept with the run too, so a worker that dies before the question is saved does not pay again.
+      expect((await t.runs())[0]!.checkpoint).toMatchObject({ explained: { key: `vague:${(await t.ops())[0]!.id}` } });
+    });
+
+    it("gets the story that was rejected, and explains from the request as the person wrote it", async () => {
+      const t = await setup([READY, story("One"), review("escalate", "judgment"), explained("")], { text: TEXT, explainer: true });
+      await t.go();
+      const [ask] = await t.asks();
+      expect(ask).toMatchObject({ type: "judgment", context: { explanation: { text: TEXT, problems: [{ quote: "" }] } } });
+      expect(t.calls[3]!.prompt).toContain("judgment: DETAIL-escalate");
+      expect(t.calls[3]!.prompt).toContain(story("One"));
+    });
+
+    it("never blocks a stop: an explainer that cannot get it right is given up on, and the question is asked anyway", async () => {
+      const wrong = explained("It must be quick."); // not what the person wrote
+      const t = await setup([VAGUE, ...Array.from({ length: 12 }, () => wrong)], { text: TEXT, explainer: true });
+      await t.go();
+      expect(await t.status()).toBe("needs_human");
+      const [ask] = await t.asks();
+      expect(ask).toMatchObject({ type: "vague", status: "open", context: { lastFindings: ["Fast cannot be tested."] } });
+      expect(ask!.context).not.toHaveProperty("explanation");
+      // It was retried with what was wrong, a bounded number of times, and none of it was kept.
+      const tries = (await t.ops()).filter((o) => o.persona === "explainer");
+      expect(tries.length).toBeGreaterThan(1);
+      expect(tries.length).toBeLessThan(12);
+      expect(tries.every((o) => o.status === "failed_gate")).toBe(true);
+      expect(t.logs.join()).toContain("no explanation for this stop");
+    });
+
+    it("never blocks a stop: an explainer that crashes, or uses the factory's words, leaves the question as it was", async () => {
+      const crash = await setup([VAGUE, new Error("boom"), new Error("boom"), new Error("boom")], { text: TEXT, explainer: true });
+      await crash.go();
+      expect((await crash.asks())[0]).toMatchObject({ type: "vague", status: "open" });
+      expect((await crash.asks())[0]!.context).not.toHaveProperty("explanation");
+
+      const jargon = await setup([VAGUE, explained("It should be fast.", "The reviewer rejected the draft."), GOOD], { text: TEXT, explainer: true });
+      await jargon.go();
+      // Refused once for its wording, then accepted.
+      expect((await jargon.ops()).map((o) => [o.persona, o.status])).toEqual([["triage", "succeeded"], ["explainer", "failed_gate"], ["explainer", "succeeded"]]);
+      expect((await jargon.asks())[0]!.context).toHaveProperty("explanation");
+    });
+
+    it("is not asked about a stop that is not about what the person wrote", async () => {
+      const t = await setup([new Error("boom"), new Error("boom"), new Error("boom")], { text: TEXT, explainer: true });
+      await t.go();
+      expect((await t.asks())[0]).toMatchObject({ type: "runtime_failure" });
+      expect(t.calls).toHaveLength(3);
+    });
   });
 
   it("asks a person when the last draft is still not right", async () => {

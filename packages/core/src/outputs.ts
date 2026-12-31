@@ -1,7 +1,8 @@
-import { epicPlanContract, intakeContract, prdAuditContract, sizingContract, storyReviewContract, triageContract, type ContractResult } from "./gates/contracts.js";
+import { epicPlanContract, explanationContract, intakeContract, prdAuditContract, sizingContract, storyReviewContract, triageContract, type ContractResult } from "./gates/contracts.js";
 import type { EpicSource } from "./gates/epics.js";
+import type { ExplainSource } from "./gates/explanation.js";
 import { storyGate } from "./gates/story.js";
-import { ChangeProposalSchema, extractJsonBlock, type ChangeProposal, type EpicPlan, type Intake, type OutputName, type PrdAudit, type Sizing, type StoryReview, type Triage } from "./schemas.js";
+import { ChangeProposalSchema, extractJsonBlock, type ChangeProposal, type EpicPlan, type Explanation, type Intake, type OutputName, type PrdAudit, type Sizing, type StoryReview, type Triage } from "./schemas.js";
 
 export interface OutputTypes {
   change_proposal: ChangeProposal;
@@ -12,6 +13,7 @@ export interface OutputTypes {
   prd_audit: PrdAudit;
   epics: EpicPlan;
   sizing: Sizing;
+  explanation: Explanation;
 }
 
 /**
@@ -27,6 +29,8 @@ export interface OutputOptions {
   mayAsk?: boolean;
   /** For epics: what the plan was made from. Required. */
   epicSource?: EpicSource;
+  /** For explanations: the text the person wrote, and how many questions they are asked. Required. */
+  explainSource?: ExplainSource;
 }
 
 interface OutputSpec<T> {
@@ -55,6 +59,13 @@ export const OUTPUTS: { [K in OutputName]: OutputSpec<OutputTypes[K]> } = {
     },
   },
   sizing: { kind: "bare_json", check: sizingContract },
+  explanation: {
+    kind: "bare_json",
+    check(text, { explainSource }) {
+      if (!explainSource) throw new Error("an explanation cannot be checked without the text it explains");
+      return explanationContract(text, explainSource);
+    },
+  },
 };
 
 /** The model stopped before finishing, so its text must not be used even if it looks complete. */

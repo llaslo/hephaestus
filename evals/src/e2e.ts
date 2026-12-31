@@ -90,7 +90,7 @@ const problems: string[] = [];
 const deps: RefineDeps = {
   db,
   config,
-  personas: { triage: persona("triage", "triage"), writer: persona("story-writer", "story"), reviewer: persona("story-reviewer", "story_review") },
+  personas: { triage: persona("triage", "triage"), writer: persona("story-writer", "story"), reviewer: persona("story-reviewer", "story_review"), explainer: persona("explainer", "explanation") },
   // More retries than production's five: a rate limit caused by running requests side by side says nothing about the workflow.
   runtimes: { messages: new MessagesRuntime(new Anthropic({ apiKey: config.ANTHROPIC_API_KEY, maxRetries: 8 }), (model) => currentPrice(db, model)) },
   policy: { defaultRuntime: "messages", byPersona: {}, byRepo: {}, pinnedRepos: [] },
@@ -101,7 +101,7 @@ const deps: RefineDeps = {
 
 const intake: IntakeDeps = {
   ...deps,
-  personas: { analyst: persona("intake-analyst", "intake"), auditor: persona("requirements-auditor", "prd_audit"), planner: persona("epic-planner", "epics"), sizer: persona("brief-sizer", "sizing") },
+  personas: { analyst: persona("intake-analyst", "intake"), auditor: persona("requirements-auditor", "prd_audit"), planner: persona("epic-planner", "epics"), sizer: persona("brief-sizer", "sizing"), explainer: persona("explainer", "explanation") },
   issues: { proposeIssue: async () => { throw new Error("each run brings its own publisher"); }, addSubIssue: async () => { throw new Error("each run brings its own publisher"); } },
 };
 const briefDeps: BriefDeps = { refine: deps, intake, person: (await signIn(db, PERSON, config.HEPH_ALLOWED_GITHUB_USERS)).user };

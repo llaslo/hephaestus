@@ -60,12 +60,14 @@ async function main() {
     triage: requirePersona(personas, "triage", "triage"),
     writer: requirePersona(personas, "story-writer", "story"),
     reviewer: requirePersona(personas, "story-reviewer", "story_review"),
+    explainer: requirePersona(personas, "explainer", "explanation"),
   };
   const intakePersonas: IntakeDeps["personas"] = {
     analyst: requirePersona(personas, "intake-analyst", "intake"),
     auditor: requirePersona(personas, "requirements-auditor", "prd_audit"),
     planner: requirePersona(personas, "epic-planner", "epics"),
     sizer: requirePersona(personas, "brief-sizer", "sizing"),
+    explainer: requirePersona(personas, "explainer", "explanation"),
   };
 
   // The SDK waits and retries a rate limit or an overloaded API itself: five tries is about 15 seconds.

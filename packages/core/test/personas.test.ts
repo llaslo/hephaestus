@@ -33,6 +33,7 @@ describe("persona files", () => {
       ["requirements-auditor", 1, "prd_audit", ["brief", "prd"], "ce57b70b8ce9abd50ddd36309736c9af3595b6045f3b59da4b4675b1ce0d0495", "sonnet"],
       ["epic-planner", 1, "epics", ["prd", "brief", "findings"], "f43a64ad159473272433753d80116e39bce8281249414ada468b2dffa4455554", "haiku"],
       ["brief-sizer", 1, "sizing", ["brief"], "da5250490dd365d3cfde972f3860ec8db62f91d806571ca8b7313229ae7c1cfb", "haiku"],
+      ["explainer", 1, "explanation", ["stop", "text", "findings", "story", "questions"], "9de29d0882f1cb45a19b084533005696d924da9fb0a8132deb8eb077f4b52775", "haiku"],
     ] as const;
     for (const [name, version, output, variables, hash, defaultTier] of expected) {
       const p = personas.get(name)!;
