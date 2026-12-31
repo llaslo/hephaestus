@@ -1,4 +1,5 @@
 import {
+  budgetHold,
   choosePlacement,
   ClaimLostError,
   committedForRunUsd,
@@ -6,6 +7,7 @@ import {
   eq,
   HEARTBEAT_SECONDS,
   pauseRun,
+  recordHold,
   route,
   runHistory,
   schema,
@@ -101,6 +103,13 @@ export async function runStep<K extends OutputName>(deps: FlowDeps, req: StepReq
         `Run budget: $${runSpend.toFixed(4)} committed of $${config.HEPH_RUN_BUDGET_USD}.`,
         ...history.feedback,
       ]);
+    }
+    // Every spending limit that applies: the installation's, the project's, the submitter's and the brief's.
+    // Reaching one pauses the work without a question; it starts again when the period ends or the limit is raised.
+    if (run.requestId) {
+      const hold = await budgetHold(db, run.requestId, persona.budgetUsd, config.HEPH_DAILY_BUDGET_USD);
+      await recordHold(db, run.requestId, hold);
+      if (hold) return { kind: "wait", reason: `spending limit (${hold.subject}, ${hold.period}): $${hold.committedUsd.toFixed(4)} committed of $${hold.limitUsd}` };
     }
     const placement = await placeOrHold(deps, persona, repo);
     if (placement.kind === "wait") return placement;

@@ -172,6 +172,29 @@ describe.skipIf(!process.env.DATABASE_URL)("sign-in (integration)", async () => 
     await db.update(schema.requests).set({ status: "rejected" }).where(eq(schema.requests.id, pickedId!));
   });
 
+  it("limits need a session; a person sets only their own, and a wrong amount changes nothing", async () => {
+    const core = await import("@hephaestus/core");
+    const limits = (fields: Record<string, string>) => {
+      const form = new FormData();
+      for (const [k, v] of Object.entries(fields)) form.set(k, v);
+      return actions.saveLimitsAction({}, form);
+    };
+    jar.clear();
+    await expect(limits({ subject: "user", id: "x", day: "5" })).rejects.toThrow("redirect /login");
+    await signIn();
+    const me = (await sessionUser(db, jar.get(sessionCookie()), allowList(`${ALICE}`)))!;
+    const other = (await core.signIn(db, { id: Math.floor(Math.random() * 1e9), login: "someone-else" }, allowList("")).catch(() => null))?.user;
+    // Whatever id the form carries, a person's limits are saved for the person signed in.
+    expect(await limits({ subject: "user", id: other?.id ?? "00000000-0000-4000-8000-000000000000", day: "5", week: "", month: "$40.50" })).toEqual({ saved: true });
+    expect((await core.budgetStates(db, "user", me.id)).map((s) => s.limitUsd)).toEqual([5, null, 40.5]);
+    // One wrong amount: none of the three is changed.
+    expect((await limits({ subject: "user", day: "9", week: "ten", month: "" })).error).toContain('"ten" is not an amount');
+    expect((await core.budgetStates(db, "user", me.id)).map((s) => s.limitUsd)).toEqual([5, null, 40.5]);
+    expect(await limits({ subject: "project", id: "no-such", day: "5" })).toEqual({ error: "No such project." });
+    expect(await limits({ subject: "team", id: "x" })).toEqual({ error: "Choose what the limit is for." });
+    expect(await limits({ subject: "user", day: "", week: "", month: "" })).toEqual({ saved: true });
+  });
+
   it.each(["constructor", "nonsense"])("shows an ordinary message for /login?error=%s", async (error) => {
     const page = (await import("../app/login/page")).default;
     const html = JSON.stringify(await page({ searchParams: Promise.resolve({ error }) }));

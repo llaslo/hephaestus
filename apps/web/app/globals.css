@@ -844,3 +844,16 @@ textarea[readonly] { background: var(--surface-2); color: var(--text-2); }
 .notices { display: grid; gap: var(--space-3); margin-bottom: var(--space-5); }
 .notices:empty { display: none; }
 .field-static { margin-top: var(--space-1); font-weight: 600; }
+
+/* Spending limits: one row for each period, with what is spent beside the amount. */
+.limits { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
+.limits-row { display: grid; grid-template-columns: 8rem 9rem minmax(0, 1fr); align-items: center; gap: var(--space-3); }
+.limits-row .label { margin: 0; }
+.limits-spent { font-size: var(--text-sm); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.limits-spent.is-over { color: var(--warning-text, var(--text-1)); font-weight: 600; }
+.split-aside .limits-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+.money { position: relative; display: block; }
+.money::before { content: "$"; position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+.money .input { padding-left: 1.5rem; font-variant-numeric: tabular-nums; }
+.money-narrow { max-width: 10rem; }
+@media (max-width: 640px) { .limits-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); } }
