@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { briefSteps, type Progress } from "../app/briefs/[id]/steps";
 import { StoryBody } from "../app/stories/story-body";
+import { ago, guide } from "../app/decisions/guide";
+import { RequestStatus, stateOf } from "../app/ui/status";
 
 const base: Progress = { path: "prd", status: "open", submitted: "2026-12-30 14:02", prd: null, approver: null, ask: null, approvalPending: false, epics: 0, requirements: [], stories: 0 };
 const draft = { version: 1, approved: false, audited: true };
@@ -15,12 +17,12 @@ it("a brief waits once for its path, unless the person picked one when they subm
   const sent = ["Brief submitted", "done", "2026-12-30 14:02 UTC"];
   const later = [["Stories written", "upcoming", ""], ["Published", "upcoming", ""]];
   expect(unchosen({})).toEqual([sent, ["Path chosen", "current", "An agent is suggesting one"], ...later]);
-  expect(unchosen({ status: "needs_human", ask: "path" })).toEqual([sent, ["Path chosen", "waiting", "Waiting for a person"], ...later]);
+  expect(unchosen({ status: "needs_human", ask: "path" })).toEqual([sent, ["Path chosen", "waiting", "Waiting on you"], ...later]);
   // Chosen, and the worker has not recorded it yet.
   expect(unchosen({ status: "needs_human" })[1]).toEqual(["Path chosen", "current", "Recording your choice"]);
   expect(unchosen({ status: "rejected" })[1]).toEqual(["Path chosen", "rejected", "Rejected"]);
   // The sizer kept failing: the brief stops where it stands.
-  expect(unchosen({ status: "needs_human", ask: "escalation_cap" })[1]).toEqual(["Path chosen", "waiting", "Waiting for a person"]);
+  expect(unchosen({ status: "needs_human", ask: "escalation_cap" })[1]).toEqual(["Path chosen", "waiting", "Waiting on you"]);
   expect(briefSteps(base).map((s) => s.label)).toEqual(["Brief submitted", "Path chosen", "PRD drafted", "PRD approved", "Stories written", "Published"]);
   expect(briefSteps(base)[1]).toEqual({ label: "Path chosen", state: "done", note: "PRD first" });
   expect(briefSteps({ ...base, path: "epic" })[1]).toEqual({ label: "Path chosen", state: "done", note: "One epic" });
@@ -45,7 +47,7 @@ it("shows how far a brief has come, and where it waits for a person", () => {
   expect(notes({ ...writing, requirements: reqs("stories_ready", "open") })).toEqual(["2026-12-30 14:02 UTC", "PRD first", "Version 2", "By alice", "1 epic · 1 of 2 requirements", ""]);
   const waiting = { ...writing, requirements: [{ status: "needs_human" as const, waiting: true }, ...reqs("open")] };
   expect(states(waiting)[4]).toBe("waiting");
-  expect(notes(waiting)[4]).toBe("1 waiting for a person");
+  expect(notes(waiting)[4]).toBe("1 waiting on you");
 
   const all = reqs("stories_ready", "stories_ready");
   expect(states({ status: "open", prd: approved, epics: 2, requirements: all })).toEqual(["done", "done", "done", "done", "done", "current"]);
@@ -68,13 +70,13 @@ it("a brief without a PRD has four steps, and waits where its one request waits"
   expect(epic({})).toEqual([sent, ["Stories written", "current", "Naming the epic"], ["Published", "upcoming", ""]]);
   expect(epic({ status: "writing", ...one("open") })[1]).toEqual(["Stories written", "current", "Agents are writing"]);
   // Triage found the brief too vague: the question is about its request, and the brief waits with it.
-  expect(epic({ status: "writing", ...one("needs_human", true) })[1]).toEqual(["Stories written", "waiting", "Waiting for a person"]);
+  expect(epic({ status: "writing", ...one("needs_human", true) })[1]).toEqual(["Stories written", "waiting", "Waiting on you"]);
   expect(epic({ status: "open", ...one("stories_ready"), stories: 2 })).toEqual([sent, ["Stories written", "done", "2 stories"], ["Published", "current", "Publishing the stories"]]);
   expect(epic({ status: "published", ...one("stories_ready"), stories: 1 })).toEqual([sent, ["Stories written", "done", "1 story"], ["Published", "done", "As proposed issues"]]);
   // A person rejected the request, which rejects the brief.
   expect(epic({ status: "rejected", ...one("rejected") })).toEqual([sent, ["Stories written", "rejected", "Rejected"], ["Published", "upcoming", ""]]);
   // The planner kept failing: the brief stops where it stands.
-  expect(epic({ status: "needs_human", ask: "escalation_cap" })[1]).toEqual(["Stories written", "waiting", "Waiting for a person"]);
+  expect(epic({ status: "needs_human", ask: "escalation_cap" })[1]).toEqual(["Stories written", "waiting", "Waiting on you"]);
 });
 
 const STORY = [
@@ -98,4 +100,43 @@ it("draws a story's headings, text, lists and scenarios, and loses no line", () 
   expect(html).toContain('<li><span class="kw"></span><span class="step-text">A note that is no step</span></li>');
   // Steps written as a list after the scenario's name.
   expect(html).toContain('<li><span class="kw">Then</span><span class="step-text">it is refused</span></li>');
+});
+
+it("puts everything in one of three states, and waiting on you wins over working", () => {
+  expect(stateOf("open", 0)).toBe("working");
+  expect(stateOf("writing", 0)).toBe("working");
+  // A brief whose stories are being written waits on you as soon as one of its requirements does.
+  expect(stateOf("writing", 2)).toBe("waiting");
+  expect(stateOf("needs_human", 1)).toBe("waiting");
+  // Answered, and not yet picked up by the worker: nothing is asked of the person any more.
+  expect(stateOf("needs_human", 0)).toBe("working");
+  expect(stateOf("stories_ready", 0)).toBe("done");
+  expect(stateOf("published", 0)).toBe("done");
+  expect(stateOf("rejected", 1)).toBe("rejected");
+  const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  expect(text(renderToStaticMarkup(<RequestStatus status="writing" waiting={2} />))).toBe("Waiting on you 2 questions need your answer");
+  expect(text(renderToStaticMarkup(<RequestStatus status="needs_human" waiting={0} />))).toBe("Working Your answer is being applied");
+  expect(text(renderToStaticMarkup(<RequestStatus status="published" waiting={0} />))).toBe("Done Published as proposed issues");
+});
+
+it("explains every kind of stop without the factory's own words", () => {
+  const types = ["path", "clarify", "prd_approval", "prd_draft_cap", "untraced", "no_stories", "vague", "conflict", "security", "out-of-scope", "judgment", "open_questions", "draft_cap", "escalation_cap", "runtime_failure", "budget", "internal_error"];
+  const banned = /\b(reviewer|auditor|analyst|triage|persona|gate|runtime|draft cap|escalat\w*|operation|checkpoint)\b/i;
+  for (const type of types) {
+    const g = guide(type);
+    // A type with no entry falls back to its own name: every known one must have real words.
+    expect(g.label, type).not.toBe(type.replaceAll("_", " "));
+    for (const words of [g.label, g.happened, g.todo, g.action]) expect(words, `${type}: ${words}`).not.toMatch(banned);
+  }
+  expect(guide("something_new")).toMatchObject({ label: "something new", action: "Answer the question" });
+});
+
+it("says how long a question has waited in the largest unit that fits", () => {
+  const now = Date.UTC(2026, 11, 31, 12, 0, 0);
+  const before = (ms: number) => new Date(now - ms);
+  expect(ago(before(20_000), now)).toBe("just now");
+  expect(ago(before(60_000), now)).toBe("1 minute");
+  expect(ago(before(59 * 60_000), now)).toBe("59 minutes");
+  expect(ago(before(3 * 3600_000), now)).toBe("3 hours");
+  expect(ago(before(49 * 3600_000), now)).toBe("2 days");
 });

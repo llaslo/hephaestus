@@ -5,7 +5,7 @@ export const PATHS: Record<BriefPath, { name: string; choose: string; next: stri
   prd: {
     name: "PRD first",
     choose: "Write a PRD first",
-    next: "An analyst writes a PRD, and you approve it before any story is written.",
+    next: "A PRD is written, and you approve it before any story is written.",
     fits: "For several capabilities, several kinds of user, or a scope that is still open.",
   },
   epic: {

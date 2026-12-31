@@ -46,11 +46,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <aside className="sidebar" id="sidebar">
               <nav className="nav" aria-label="Main">
                 <div className="nav-heading">Work</div>
-                <NavLink href="/decisions" icon="decisions" label="Decisions" count={waiting} />
+                <NavLink href="/decisions" icon="decisions" label="Waiting on you" count={waiting} />
                 <NavLink href="/briefs" icon="briefs" label="Briefs" />
                 <NavLink href="/stories" icon="stories" label="Stories" />
                 <div className="nav-heading">Factory</div>
-                <NavLink href="/" icon="ledger" label="Ledger" exact />
+                <NavLink href="/ledger" icon="ledger" label="Ledger" />
               </nav>
               <div className="user">
                 <span className="avatar" aria-hidden="true" title={user.login}>{user.login.slice(0, 1)}</span>

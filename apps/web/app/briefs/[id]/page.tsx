@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { briefView, storyTitle } from "@hephaestus/core";
+import { briefView, storyTitle, type Request } from "@hephaestus/core";
 import { db } from "../../../lib/db";
 import { requireUser } from "../../../lib/session";
 import { Icon } from "../../ui/icons";
 import { Live, LiveRow, LiveSection } from "../../ui/live";
 import { Badge, Breadcrumbs, Callout, Empty, IssueLink, PageHeader, when } from "../../ui/parts";
 import { RequestStatus } from "../../ui/status";
+import { guide } from "../../decisions/guide";
 import { PATHS } from "../paths";
 import { PrdView } from "../prd-view";
 import { STATUS } from "../status";
@@ -15,15 +16,7 @@ import { briefSteps } from "./steps";
 
 export const dynamic = "force-dynamic";
 
-/** What the button to the waiting question says. */
-const ACTIONS: Record<string, string> = {
-  path: "Choose the path",
-  clarify: "Answer the analyst's questions",
-  untraced: "Decide whether to publish",
-  no_stories: "See why nothing can be published",
-  prd_approval: "Review and approve the PRD",
-  prd_draft_cap: "Fix and approve the PRD",
-};
+const FINISHED: ReadonlySet<Request["status"]> = new Set(["stories_ready", "rejected", "published"]);
 
 type View = NonNullable<Awaited<ReturnType<typeof briefView>>>;
 type Row = View["requirements"][number];
@@ -31,13 +24,13 @@ type Item = View["epics"][number]["items"][number];
 
 /** Where one requirement stands, or the one request of a brief without a PRD. */
 function Progress({ row }: { row: Item }) {
-  if (row.askId) return <Link className="badge badge-attention" href={`/decisions/${row.askId}`}><Icon name="person" />Needs your answer</Link>;
+  if (row.askId) return <Link className="badge badge-attention" href={`/decisions/${row.askId}`}><Icon name="person" />Waiting on you</Link>;
   switch (row.request?.status) {
     case undefined: return <Badge kind="outline" icon="circle">Not started</Badge>;
     case "open": return <Badge kind="info" icon="spinner" spin>Agents are writing</Badge>;
-    case "needs_human": return <Badge kind="info" icon="clock">An answer is being applied</Badge>;
+    case "needs_human": return <Badge kind="info" icon="clock">Your answer is being applied</Badge>;
     case "stories_ready": return <Badge kind="success" icon="check">Stories written</Badge>;
-    case "rejected": return <Badge kind="danger" icon="x-circle">Rejected by a person</Badge>;
+    case "rejected": return <Badge kind="danger" icon="x-circle">Rejected</Badge>;
     default: return <Badge kind="neutral" icon="circle">{STATUS[row.request!.status]}</Badge>;
   }
 }
@@ -69,9 +62,9 @@ function StoryLinks({ stories }: { stories: Item["stories"] }) {
 
 function PrdState({ prd }: { prd: NonNullable<View["prd"]> }) {
   if (prd.approvedAt) return <Badge kind="success" icon="check-circle">Approved</Badge>;
-  if (!prd.audit) return <Badge kind="info" icon="spinner" spin>Draft, being audited</Badge>;
-  if (prd.audit.verdict === "approve") return <Badge kind="neutral" icon="check">Draft, the auditor found no problems</Badge>;
-  return <Badge kind="attention" icon="alert">Draft, the auditor found {prd.audit.findings.length} problem(s)</Badge>;
+  if (!prd.audit) return <Badge kind="info" icon="spinner" spin>Draft, being checked</Badge>;
+  if (prd.audit.verdict === "approve") return <Badge kind="neutral" icon="check">Draft, checked: no problems found</Badge>;
+  return <Badge kind="attention" icon="alert">Draft, the check found {prd.audit.findings.length} problem(s)</Badge>;
 }
 
 export default async function BriefPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ removed?: string; answered?: string }> }) {
@@ -89,11 +82,16 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   const own = epic?.items[0];
   const items: Item[] = epicPath ? (own ? [own] : []) : requirements;
   const waitingOn = items.filter((r) => r.askId).length;
+  const firstAsk = items.find((r) => r.askId)?.askId;
+  // Every request made from the brief has finished: the worker publishes at its next check, within a minute.
+  const publishingNext = status === "writing" && items.length > 0 && items.every((r) => r.request && FINISHED.has(r.request.status));
   const written = requirements.filter((r) => r.request?.status === "stories_ready").length;
   // Anything a worker will move along without a person. An answered question waits for the worker too.
   const live = working || writing || (status === "needs_human" && !ask);
   const words =
-    working && approvalPending ? "Recording your approval"
+    publishingNext ? "Stories written, publishing next"
+    : status === "needs_human" && !ask ? "Your answer is being applied"
+    : working && approvalPending ? "Recording your approval"
     : working && !request.path ? "Suggesting a path"
     : working && epicPath ? (epic ? "Publishing the stories" : "Naming the epic")
     : working && prd?.approvedAt ? (epics.length ? "Publishing the stories" : "Planning the epics")
@@ -117,7 +115,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
       <Breadcrumbs trail={[{ href: "/briefs", label: "Briefs" }]} current={title} />
       <PageHeader
         title={title}
-        meta={<><RequestStatus status={status} words={words} /><span>Submitted {when(request.createdAt)} UTC</span>{request.repo && <span className="mono">{request.repo}</span>}</>}
+        meta={<><RequestStatus status={status} waiting={(ask ? 1 : 0) + waitingOn} words={ask || waitingOn ? undefined : words} /><span>Submitted {when(request.createdAt)} UTC</span>{request.repo && <span className="mono">{request.repo}</span>}</>}
         actions={<Live interval={10_000} active={live} renderedAt={Date.now()} status={words} />}
       />
 
@@ -127,26 +125,34 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
 
       <div className="section stack">
         {Number(removed) > 0 && <Callout kind="success">Removed {Number(removed)} password(s), key(s) or email address(es) before saving.</Callout>}
-        {answered && working && <Callout kind="success">Answer saved. The worker picks it up within a minute.</Callout>}
+        {answered && working && <Callout kind="success">Answer saved. Work continues within a minute.</Callout>}
         <LiveSection signature={`${words}${ask?.id ?? ""}${waitingOn}`}>
           {status === "needs_human" && ask ? (
             <Callout
-              kind="warning" icon="person" title={ask.question}
-              actions={<Link className="btn btn-primary" href={`/decisions/${ask.id}`}>{ACTIONS[ask.type] ?? "Answer the question"}<Icon name="arrow" /></Link>}
-            />
+              kind="warning" icon="person" title={`Waiting on you: ${ask.question}`}
+              actions={<Link className="btn btn-primary" href={`/decisions/${ask.id}`}>{guide(ask.type).action}<Icon name="arrow" /></Link>}
+            >
+              Nothing more happens on this brief until you answer.
+            </Callout>
           ) : status === "needs_human" ? (
-            <Callout kind="info" icon="spinner" spin title="Waiting for a person.">The question has been answered and is waiting for the worker.</Callout>
+            <Callout kind="info" icon="spinner" spin title="Your answer is saved.">Work continues within a minute.</Callout>
           ) : working ? (
             <Callout kind="info" icon="spinner" spin title={`${words}.`} />
           ) : writing && own?.askId ? (
             <Callout
-              kind="warning" icon="person" title="The stories need your answer before they can be written."
+              kind="warning" icon="person" title="Waiting on you: the stories need your answer before they can be finished."
               actions={<Link className="btn btn-primary" href={`/decisions/${own.askId}`}>Answer the question<Icon name="arrow" /></Link>}
             />
-          ) : writing && waitingOn > 0 ? (
-            <Callout kind="warning" icon="person" title="Stories are being written." actions={<a className="btn btn-sm" href="#stories">Go to the requirements</a>}>
-              {waitingOn === 1 ? "1 requirement is" : `${waitingOn} requirements are`} waiting for a person, below.
+          ) : writing && waitingOn > 0 && firstAsk ? (
+            <Callout
+              kind="warning" icon="person"
+              title={`Waiting on you: ${waitingOn === 1 ? "1 requirement needs" : `${waitingOn} requirements need`} your answer.`}
+              actions={<><Link className="btn btn-primary" href={`/decisions/${firstAsk}`}>{waitingOn === 1 ? "Answer the question" : "Answer the first question"}<Icon name="arrow" /></Link><a className="btn btn-sm" href="#stories">See them all</a></>}
+            >
+              The other requirements carry on in the meantime. Nothing is published until every one is finished.
             </Callout>
+          ) : publishingNext ? (
+            <Callout kind="info" icon="spinner" spin title="All the stories are written. Publishing is next.">It starts within a minute. There is nothing you need to do.</Callout>
           ) : writing ? (
             <Callout kind="info" icon="spinner" spin title="Stories are being written." />
           ) : status === "published" ? (
@@ -188,7 +194,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
                 {prd.approvedAt && <div className="card-footer">Approved by {approver?.login ?? "a person"} on {when(prd.approvedAt)} UTC.</div>}
               </section>
             ) : (
-              <Empty compact title="PRD not written yet">It appears here when the analyst has written it.</Empty>
+              <Empty compact title="PRD not written yet">It appears here once it is written.</Empty>
             )}
           </LiveSection>
 
@@ -265,7 +271,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
           </section>
           {answers.length > 0 && (
             <section className="card">
-              <div className="card-header"><h2 className="card-title">Questions the analyst asked</h2></div>
+              <div className="card-header"><h2 className="card-title">Questions you were asked</h2></div>
               <div className="card-body">
                 <dl className="dl">
                   {answers.map((a) => (

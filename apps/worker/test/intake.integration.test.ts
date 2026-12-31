@@ -1,7 +1,7 @@
 /** The brief-to-PRD workflow with scripted agents, and a person's answers and approval, against a real PostgreSQL. */
 import { describe, expect, it } from "vitest";
 import {
-  allowList, applyDecision, briefList, briefView, createDb, decide, decisionView, eq, prdHash, reapStaleRuns, schema, signIn, sql, submitRequest,
+  allowList, applyDecision, briefList, briefView, createDb, decide, decisionInbox, decisionView, eq, prdHash, reapStaleRuns, schema, signIn, sql, submitRequest,
   type AgentTask, type Config, type DecisionPayload, type Prd,
 } from "@hephaestus/core";
 import { loadTestPersonas } from "./personas.js";
@@ -160,6 +160,26 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     expect(children).toHaveLength(2);
     await t.go(); // nothing more to do until the stories are written
     expect(t.calls).toHaveLength(5);
+  });
+
+  it("the inbox says which brief a question belongs to, and a brief counts the questions waiting on it and on its requirements", async () => {
+    const t = await setup([draft(), APPROVE, PLAN]);
+    const mine = async () => (await briefList(db)).find((b) => b.request.id === t.id)!;
+    const inbox = async () => (await decisionInbox(db, 1000)).filter((r) => r.brief?.id === t.id).map((r) => ({ type: r.ask.type, status: r.ask.status, title: r.brief!.title, about: r.request.id }));
+    await t.go();
+    // The brief's own question: the PRD waits for approval.
+    expect(await mine()).toMatchObject({ title: "Reprint labels", waiting: 1 });
+    expect(await inbox()).toEqual([{ type: "prd_approval", status: "open", title: "Reprint labels", about: t.id }]);
+    await t.answer({ action: "approve_prd", prd: prd() });
+    expect(await mine()).toMatchObject({ waiting: 0 });
+    await t.go();
+    // A question about a request made from one requirement belongs to the brief too.
+    const [child] = await db.select().from(schema.requests).where(eq(schema.requests.parentRequestId, t.id));
+    await db.insert(schema.decisionRequests).values({ requestId: child!.id, type: "vague", question: "?", options: [{ key: "reject", label: "Reject" }] });
+    expect(await mine()).toMatchObject({ request: { status: "writing" }, waiting: 1 });
+    expect((await inbox())[0]).toEqual({ type: "vague", status: "open", title: "Reprint labels", about: child!.id });
+    // An open question is listed however few answered ones are asked for.
+    expect((await decisionInbox(db, 0)).filter((r) => r.brief?.id === t.id).map((r) => r.ask.status)).toEqual(["open"]);
   });
 
   it("no requirement gets a request while the epics are not planned", async () => {

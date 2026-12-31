@@ -67,15 +67,15 @@ interface Checkpoint extends Record<string, unknown> {
 /** Why the workflow needs a person, worded for the person who must act. */
 const QUESTIONS = {
   path: "Should this brief get a PRD first, or is it small enough to be one epic?",
-  clarify: "The analyst cannot write a PRD from this brief yet. Can you answer its questions?",
+  clarify: "A few things in this brief need settling before a PRD can be written. Can you answer these questions?",
   prd_approval: "The PRD is ready. Do you approve it as the basis for stories?",
-  prd_draft_cap: `The auditor still found problems after ${MAX_PRD_DRAFTS} drafts. Can you fix the PRD and approve it?`,
-  escalation_cap: "An agent could not produce a usable answer, even on a larger model. Should it try again?",
-  runtime_failure: "The agent runtime kept failing. Should this be retried once the cause is fixed?",
-  budget: "The next step could exceed the budget for one run. Should it continue with a fresh budget?",
-  internal_error: "Hephaestus kept hitting internal errors, described in the worker log. Should this be retried once they are fixed?",
-  untraced: "Some requirements have no story. Should the other stories be published without them?",
-  no_stories: "No requirement has a story, so there is nothing to publish. Should the brief be rejected?",
+  prd_draft_cap: `${MAX_PRD_DRAFTS} drafts of the PRD each had problems. Can you fix what is listed and approve it?`,
+  escalation_cap: "The agents could not produce a usable result for this, even after trying a stronger model. Should they try again?",
+  runtime_failure: "The AI service kept failing, so this work paused. Nothing is wrong with your brief. Should it try again?",
+  budget: "The next step could go over the spending limit for one piece of work. Should it continue with a fresh limit?",
+  internal_error: "Hephaestus itself kept failing on this. Nothing is wrong with your brief. Should it try again?",
+  untraced: "Some requirements ended up with no story. Should the other stories be published without them?",
+  no_stories: "No requirement ended up with a story, so there is nothing to publish. Should the brief be rejected?",
 } as const;
 
 interface Stop {

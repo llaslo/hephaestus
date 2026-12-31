@@ -60,7 +60,7 @@ export function DecisionForm(props: {
             <h2 className="section-title">{rewrite ? `Rewrite the ${props.subject} so it answers the question` : "Correct the plan"}</h2>
             <p className="section-desc">
               {rewrite
-                ? `This starts as the original ${props.subject}. Edit it so the question above no longer applies, and say who it is for. Agents then write and review a story from your version.`
+                ? `This starts as the original ${props.subject}. Edit it so the question above no longer applies, and say who it is for. A story is then written and checked from your version.`
                 : "These are the role and features the agents worked from. Edit them, keep or edit each story, or clear a story to have it written again."}
             </p>
           </div>

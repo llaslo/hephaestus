@@ -23,8 +23,8 @@ export function AnswersForm(props: { decisionId: string; briefId: string; questi
         <div className="section-header">
           <h2 className="section-title">Your answers</h2>
           <p className="section-desc">
-            A sentence or two each. Leave an answer empty if nobody knows yet: the analyst will list it in the PRD as an open question
-            instead of guessing. The analyst asks only this once, then writes the PRD.
+            A sentence or two each. Leave an answer empty if nobody knows yet: it is then listed in the PRD as an open question
+            instead of being guessed. You are asked only this once, and then the PRD is written.
           </p>
         </div>
         <form action={action} className="form" data-guard>
