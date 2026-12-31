@@ -222,7 +222,13 @@ export async function runBrief(deps: BriefDeps, job: E2eCase & { rep: number }, 
           await answer(ask.id, { action: "approve_prd", prd: PrdSchema.parse((await latestPrd(db, id))!.content) });
           continue;
         }
-        if (ask) stop = { type: ask.type, findings: findings(ask) };
+        // The scripted person publishes whatever is ready: what is written is judged, not whether they would want it.
+        if (ask?.type === "publish" && !(ask.context as { untraced?: string[] }).untraced?.length) {
+          await answer(ask.id, { action: "continue" });
+          continue;
+        }
+        // Asked to publish without some requirements: reported as before that question and the confirmation became one.
+        if (ask) stop = { type: ask.type === "publish" ? "untraced" : ask.type, findings: findings(ask) };
         break;
       }
       // Stories are being written: run each request made from the brief until none can go further.

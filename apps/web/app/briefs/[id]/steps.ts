@@ -81,8 +81,8 @@ function epicSteps(p: Progress): Step[] {
       return { label: "Stories written", state, note: state === "waiting" ? person : state === "done" ? stories : state === "upcoming" ? "" : p.epics === 0 ? "Naming the epic" : "Agents are writing" };
     })(),
     (() => {
-      const state = pick(false, written && status === "open", status === "published");
-      return { label: "Published", state, note: state === "current" ? "Publishing the stories" : state === "done" ? "As proposed issues" : "" };
+      const state = pick(p.ask === "publish", written && status === "open", status === "published");
+      return { label: "Published", state, note: state === "waiting" ? person : state === "current" ? "Publishing the stories" : state === "done" ? "As proposed issues" : "" };
     })(),
   ];
 }
@@ -117,7 +117,7 @@ function prdSteps(p: Progress): Step[] {
       return { label: "Stories written", state, note: state === "waiting" ? `${waitingOn} waiting on you` : state === "upcoming" ? "" : planning ? "Planning the epics" : count };
     })(),
     (() => {
-      const state = pick(p.ask === "untraced" || p.ask === "no_stories", publishing, status === "published");
+      const state = pick(p.ask === "untraced" || p.ask === "no_stories" || p.ask === "publish", publishing, status === "published");
       return { label: "Published", state, note: state === "waiting" ? person : state === "current" ? "Publishing the stories" : state === "done" ? "As proposed issues" : "" };
     })(),
   ];

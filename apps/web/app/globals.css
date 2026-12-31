@@ -828,3 +828,10 @@ a.hl:hover { background: var(--accent-border); }
 .details-card > summary { list-style-position: inside; }
 .details-card:not([open]) > summary { border-bottom: 0; }
 textarea[readonly] { background: var(--surface-2); color: var(--text-2); }
+
+/* ── What publishing will create: each epic with its stories under it ── */
+.publish-list { display: grid; gap: var(--space-3); margin: 0 0 var(--space-4); padding: 0; list-style: none; }
+.publish-list .field-group-header { padding: var(--space-2) var(--space-4); }
+.publish-list .field-group-title { gap: var(--space-3); margin: 0; }
+.publish-stories { gap: var(--space-2); margin: 0; padding-left: calc(var(--space-4) + 1.125rem); list-style: disc; }
+.publish-stories li::marker { color: var(--text-3); }

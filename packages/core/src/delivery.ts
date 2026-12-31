@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./db/client.js";
@@ -164,6 +165,36 @@ export async function briefEpics(db: Db, briefId: string): Promise<EpicStories[]
     out.push({ epic, issue, items });
   }
   return out;
+}
+
+/** What publishing a brief will create, as a person is shown it before they confirm. */
+export interface PublishPlan {
+  /** Where the issues go. */
+  repo: string;
+  /** Each epic that has at least one story, with its stories' titles, in the order they are created. */
+  epics: { title: string; stories: string[] }[];
+  /** Requirements that have no story and are left out. */
+  untraced: string[];
+  /** Identifies exactly these epics and stories in this place: a confirmation counts only for the plan it was given for. */
+  key: string;
+}
+
+/** The plan for publishing these epics. An epic none of whose requirements has a story would be a parent of nothing, so it is left out. */
+export function publishPlan(epics: EpicStories[], repo: string, untraced: string[]): PublishPlan {
+  const withStories = epics.map((e) => ({ epic: e.epic, stories: e.items.flatMap((i) => i.stories) })).filter((e) => e.stories.length);
+  const key = createHash("sha256")
+    .update(JSON.stringify([repo, withStories.map((e) => [e.epic.id, e.epic.title, e.stories.map((s) => [s.id, s.body])]), [...untraced].sort()]))
+    .digest("hex");
+  return { repo, epics: withStories.map((e) => ({ title: e.epic.title, stories: e.stories.map(storyTitle) })), untraced, key };
+}
+
+/** True when a person confirmed publishing exactly this plan, and a worker has accepted their signed answer. */
+export async function publishConfirmed(db: Db, briefId: string, key: string): Promise<boolean> {
+  const answers = await db
+    .select({ context: decisionRequests.context })
+    .from(decisionRequests)
+    .where(and(eq(decisionRequests.requestId, briefId), eq(decisionRequests.type, "publish"), eq(decisionRequests.decision, "continue"), isNotNull(decisionRequests.consumedAt)));
+  return answers.some((a) => (a.context as { plan?: PublishPlan }).plan?.key === key);
 }
 
 /** Marks an issue as one story of one request, so publishing again finds it instead of making another. */

@@ -91,7 +91,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   // Anything a worker will move along without a person. An answered question waits for the worker too.
   const live = working || writing || (status === "needs_human" && !ask);
   const words =
-    publishingNext ? "Stories written, publishing next"
+    publishingNext ? "Stories written, your confirmation next"
     : status === "needs_human" && !ask ? "Your answer is being applied"
     : working && approvalPending ? "Recording your approval"
     : working && !request.path ? "Suggesting a path"
@@ -154,7 +154,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
               The other requirements carry on in the meantime. Nothing is published until every one is finished.
             </Callout>
           ) : publishingNext ? (
-            <Callout kind="info" icon="spinner" spin title="All the stories are written. Publishing is next.">It starts within a minute. There is nothing you need to do.</Callout>
+            <Callout kind="info" icon="spinner" spin title="All the stories are written.">Within a minute you are shown what will be published and asked to confirm it.</Callout>
           ) : writing ? (
             <Callout kind="info" icon="spinner" spin title="Stories are being written." />
           ) : status === "published" ? (
