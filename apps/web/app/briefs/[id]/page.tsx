@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { briefView, storyTitle, type Request } from "@hephaestus/core";
+import { briefView, getProject, storyTitle, type Request } from "@hephaestus/core";
 import { db } from "../../../lib/db";
 import { requireUser } from "../../../lib/session";
 import { Icon } from "../../ui/icons";
@@ -75,6 +75,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   const { request, prd, inForce, approver, ask, answers, costUsd, approvalPending, requirements, epics } = view;
   const prdChanged = ask?.type === "prd_change";
   const { removed, answered } = await searchParams;
+  const project = await getProject(db, view.request.projectId);
   const { status } = request;
   const working = status === "open";
   const writing = status === "writing";
@@ -258,6 +259,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
             <div className="card-body">
               <dl className="dl-grid">
                 <dt>Submitted</dt><dd>{when(request.createdAt)} UTC</dd>
+                {project && <><dt>Project</dt><dd><Link href={`/projects/${project.id}`}>{project.name}</Link></dd></>}
                 {request.repo && <><dt>Repository</dt><dd className="mono">{request.repo}</dd></>}
                 <dt>Path</dt><dd className={request.path ? undefined : "is-empty"}>{request.path ? PATHS[request.path].name : "Not chosen yet"}</dd>
                 {prd && <><dt>PRD</dt><dd>Version {prd.version}</dd></>}

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { finishedStories, storyTitle } from "@hephaestus/core";
+import { currentProject, finishedStories, listProjects, storyTitle } from "@hephaestus/core";
+import { ProjectSwitcher } from "../ui/project-switcher";
 import { db } from "../../lib/db";
 import { requireUser } from "../../lib/session";
 import { Badge, Empty, IssueLink, PageHeader, when } from "../ui/parts";
@@ -9,12 +10,15 @@ export const dynamic = "force-dynamic";
 const short = (text: string) => (text.length > 110 ? `${text.slice(0, 110)}…` : text);
 
 export default async function StoriesPage() {
-  await requireUser();
-  const stories = await finishedStories(db);
+  const user = await requireUser();
+  const projects = await listProjects(db);
+  const project = await currentProject(db, user);
+  const stories = await finishedStories(db, 200, project?.id);
   return (
     <div className="page">
       <PageHeader
         title="Stories"
+        eyebrow={<ProjectSwitcher projects={projects.map((p) => ({ id: p.id, name: p.name }))} current={project?.id ?? ""} back="/stories" />}
         desc="Every story that passed review, newest first. A story from a brief belongs to an epic, and is published as a proposed GitHub issue under it once all of the brief's stories are written. A story from a direct request stays here."
       />
       {stories.length === 0 ? (

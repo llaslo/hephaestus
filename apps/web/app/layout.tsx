@@ -49,6 +49,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 <NavLink href="/decisions" icon="decisions" label="Waiting on you" count={waiting} />
                 <NavLink href="/briefs" icon="briefs" label="Briefs" />
                 <NavLink href="/stories" icon="stories" label="Stories" />
+                <NavLink href="/projects" icon="projects" label="Projects" />
                 <div className="nav-heading">Factory</div>
                 <NavLink href="/ledger" icon="ledger" label="Ledger" />
               </nav>

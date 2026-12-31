@@ -74,6 +74,10 @@ pnpm request --show <id>          # progress, cost, finished stories, or the que
 
 Triage routes the request. Each feature then gets a story, which a reviewer approves or sends back, up to three drafts. The workflow stops and asks a person when only a person can decide, when a story leaves details as TBD, and when a draft, retry or budget limit is reached. Only stories that come from a brief are published as GitHub issues. Every finished story, published or not, can be read at http://127.0.0.1:3000/stories, with the epic it belongs to.
 
+### Projects
+
+A project is one product: its name, a short description, background for a newcomer, the repositories it lives in, and the one repository its issues go to. Open **Projects** in the web app to add or change one. Everyone who can sign in sees every project. The first project is made for you by `pnpm db:migrate` from `HEPH_REPOS`, and everything submitted before projects existed is in it. A brief is submitted to a project, and the Briefs and Stories lists show one project at a time; a switcher appears above them when there is more than one. The background text is saved but not yet given to the agents.
+
 ### Submit a brief, and choose its path
 
 A brief is a rough description of what you need: a paragraph, meeting notes, an email or an existing PRD. Submit one at http://127.0.0.1:3000/briefs, or from the command line:

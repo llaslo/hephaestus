@@ -835,3 +835,12 @@ textarea[readonly] { background: var(--surface-2); color: var(--text-2); }
 .publish-list .field-group-title { gap: var(--space-3); margin: 0; }
 .publish-stories { gap: var(--space-2); margin: 0; padding-left: calc(var(--space-4) + 1.125rem); list-style: disc; }
 .publish-stories li::marker { color: var(--text-3); }
+
+/* ── Projects: the switcher above a list, and a value shown where there is nothing to choose ── */
+.project-switcher { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; }
+.project-switcher-label { font-size: var(--text-sm); color: var(--text-3); }
+.select-sm { height: var(--control-h-sm); padding-top: 0; padding-bottom: 0; line-height: calc(var(--control-h-sm) - 2px); font-size: var(--text-sm); }
+/* A notice above a form, with the same space the form leaves between its fields. */
+.notices { display: grid; gap: var(--space-3); margin-bottom: var(--space-5); }
+.notices:empty { display: none; }
+.field-static { margin-top: var(--space-1); font-weight: 600; }
