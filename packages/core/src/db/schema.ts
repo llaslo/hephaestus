@@ -169,6 +169,8 @@ export const requests = pgTable(
     body: text("body").notNull(),
     /** The text as first written, once a person has reworded it. Null while the body is still that text. */
     originalBody: text("original_body"),
+    /** Set while a spending limit holds this request's work back; cleared when a step may start again. */
+    hold: jsonb("hold").$type<BudgetHold>(),
     source: text("source").notNull(), // e.g. "cli"
     workflow: text("workflow").$type<RequestWorkflow>().notNull().default("refine"),
     /** The project it belongs to. A request made from a brief belongs to the brief's project. */
@@ -436,13 +438,52 @@ export const decisionRequests = pgTable("decision_requests", {
   decidedAt: timestamp("decided_at", { withTimezone: true }),
 });
 
-export const budgets = pgTable("budgets", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  scope: text("scope").notNull(), // "daily" | "repo:<owner/name>" | "story:<ref>"
-  limitUsd: numeric("limit_usd", { precision: 12, scale: 2 }).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+/** A spending limit that held work back, kept with the request so a person can be told which one. */
+export interface BudgetHold {
+  subject: "installation" | "project" | "user" | "brief";
+  period: "day" | "week" | "month" | "total";
+  /** The project's name or the person's login. Null for the installation and for a brief. */
+  name: string | null;
+  subjectId: string | null;
+  limitUsd: number;
+  /** Spent or set aside when the work was held, and what the next step could have cost. */
+  committedUsd: number;
+  nextUsd: number;
+  at: string;
+  /** When the period ends and the limit starts again. Null for a brief's total. */
+  resumesAt: string | null;
+}
 
+/**
+ * A spending limit for a project or a person over a period, or for one brief in total. Every limit that
+ * applies to a piece of work is checked, and the lowest wins. `managed` is for a limit a manager sets,
+ * which its subject cannot change: none is made yet, and it would be one more row beside the person's own.
+ */
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references((): AnyPgColumn => users.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id").references(() => requests.id, { onDelete: "cascade" }),
+    period: text("period").$type<BudgetHold["period"]>().notNull(),
+    limitUsd: numeric("limit_usd", { precision: 12, scale: 2 }).notNull(),
+    managed: boolean("managed").notNull().default(false),
+    setByUserId: uuid("set_by_user_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("budgets_one_subject", sql`num_nonnulls(${t.projectId}, ${t.userId}, ${t.requestId}) = 1`),
+    check("budgets_period", sql`(${t.requestId} is not null and ${t.period} = 'total') or (${t.requestId} is null and ${t.period} in ('day', 'week', 'month'))`),
+    check("budgets_limit_positive", sql`${t.limitUsd} > 0`),
+    uniqueIndex("budgets_project_uq").on(t.projectId, t.period, t.managed).where(sql`project_id is not null`),
+    uniqueIndex("budgets_user_uq").on(t.userId, t.period, t.managed).where(sql`user_id is not null`),
+    uniqueIndex("budgets_request_uq").on(t.requestId, t.managed).where(sql`request_id is not null`),
+  ],
+);
+
+export type Budget = typeof budgets.$inferSelect;
 export type Operation = typeof operations.$inferSelect;
 export type NewOperation = typeof operations.$inferInsert;
 export type Story = typeof stories.$inferSelect;

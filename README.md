@@ -78,6 +78,10 @@ Triage routes the request. Each feature then gets a story, which a reviewer appr
 
 A project is one product: its name, a short description, background for a newcomer, the repositories it lives in, and the one repository its issues go to. Open **Projects** in the web app to add or change one. Everyone who can sign in sees every project. The first project is made for you by `pnpm db:migrate` from `HEPH_REPOS`, and everything submitted before projects existed is in it. A brief is submitted to a project, and the Briefs and Stories lists show one project at a time; a switcher appears above them when there is more than one. The background text is saved but not yet given to the agents.
 
+### Spending limits
+
+Agents cost money each time they work. You can set a limit for a project or for yourself, by day, week or month, and a limit for one brief in total. Project limits are on the project's page, your own are under **Spending limits**, and a brief's is on the brief form and the brief's page. Before every step the worker checks every limit that applies, together with `HEPH_DAILY_BUDGET_USD` for the whole installation, and the lowest wins. Work that could pass a limit pauses without asking anything. **Waiting on you** and the brief say which limit it was and where to change it, and the work starts again within a minute of the limit being raised, or when its period ends. Periods are counted in UTC and weeks start on Monday. A new project has no limit until someone sets one.
+
 ### Submit a brief, and choose its path
 
 A brief is a rough description of what you need: a paragraph, meeting notes, an email or an existing PRD. Submit one at http://127.0.0.1:3000/briefs, or from the command line:

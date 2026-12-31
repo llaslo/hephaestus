@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { briefList, decisionInbox } from "@hephaestus/core";
+import { briefList, currentHolds, decisionInbox } from "@hephaestus/core";
 import { db } from "../../lib/db";
 import { requireUser } from "../../lib/session";
+import { Held } from "../ui/held";
 import { Icon } from "../ui/icons";
 import { Live, LiveSection } from "../ui/live";
 import { Callout, Empty, PageHeader, when } from "../ui/parts";
@@ -27,7 +28,7 @@ function Belongs({ row }: { row: Row }) {
 
 export default async function WaitingPage({ searchParams }: { searchParams: Promise<{ answered?: string }> }) {
   await requireUser();
-  const [rows, briefs] = await Promise.all([decisionInbox(db), briefList(db)]);
+  const [rows, briefs, holds] = await Promise.all([decisionInbox(db), briefList(db), currentHolds(db)]);
   // Oldest first: the one that has waited longest is at the top.
   const open = rows.filter((r) => r.ask.status === "open").reverse();
   const done = rows.filter((r) => r.ask.status !== "open");
@@ -42,6 +43,11 @@ export default async function WaitingPage({ searchParams }: { searchParams: Prom
         actions={<Live interval={30_000} renderedAt={now} />}
       />
       {answered && <Callout kind="success" live>Answer saved. Work continues within a minute.</Callout>}
+      {holds.length > 0 && (
+        <LiveSection signature={holds.map((h) => `${h.hold.subject}${h.hold.period}${h.hold.subjectId}${h.briefs.length}`).join()}>
+          <div className="section stack">{holds.map((h) => <Held key={`${h.hold.subject}${h.hold.period}${h.hold.subjectId}`} hold={h.hold} briefs={h.briefs} />)}</div>
+        </LiveSection>
+      )}
       <section className="section">
         <LiveSection signature={open.map((r) => r.ask.id).join()}>
           {open.length === 0 ? (
@@ -49,7 +55,9 @@ export default async function WaitingPage({ searchParams }: { searchParams: Prom
               icon="check-circle" title="Nothing is waiting on you."
               actions={<><Link className="btn btn-primary" href="/briefs/new"><Icon name="plus" />Submit a brief</Link>{briefs.length > 0 && <Link className="btn" href="/briefs">See all briefs</Link>}</>}
             >
-              {working > 0
+              {holds.length > 0
+                ? "Work paused by a spending limit is shown above. It starts again when the limit is raised or its period ends."
+                : working > 0
                 ? `${working === 1 ? "1 brief is" : `${working} briefs are`} being worked on. If one needs you, it appears here.`
                 : "When work stops for a question only a person can answer, it appears here."}
             </Empty>

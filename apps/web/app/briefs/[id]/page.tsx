@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { briefView, getProject, storyTitle, type Request } from "@hephaestus/core";
+import { briefHolds, briefView, budgetStates, getProject, storyTitle, type Request } from "@hephaestus/core";
 import { db } from "../../../lib/db";
 import { requireUser } from "../../../lib/session";
+import { Held } from "../../ui/held";
 import { Icon } from "../../ui/icons";
+import { LimitsForm } from "../../ui/limits-form";
 import { Live, LiveRow, LiveSection } from "../../ui/live";
 import { Badge, Breadcrumbs, Callout, Empty, IssueLink, PageHeader, when } from "../../ui/parts";
 import { RequestStatus } from "../../ui/status";
@@ -75,7 +77,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   const { request, prd, inForce, approver, ask, answers, costUsd, approvalPending, requirements, epics } = view;
   const prdChanged = ask?.type === "prd_change";
   const { removed, answered } = await searchParams;
-  const project = await getProject(db, view.request.projectId);
+  const [project, holds, limit] = await Promise.all([getProject(db, view.request.projectId), briefHolds(db, view.request.id), budgetStates(db, "brief", view.request.id)]);
   const { status } = request;
   const working = status === "open";
   const writing = status === "writing";
@@ -91,8 +93,11 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   const written = requirements.filter((r) => r.request?.status === "stories_ready").length;
   // Anything a worker will move along without a person. An answered question waits for the worker too.
   const live = working || writing || (status === "needs_human" && !ask);
+  // A spending limit is holding the brief, or a request made from it, before its next step.
+  const paused = holds.length > 0;
   const words =
-    publishingNext ? "Stories written, your confirmation next"
+    paused ? "Paused by a spending limit"
+    : publishingNext ? "Stories written, your confirmation next"
     : status === "needs_human" && !ask ? "Your answer is being applied"
     : working && approvalPending ? "Recording your approval"
     : working && !request.path ? "Suggesting a path"
@@ -129,7 +134,8 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
       <div className="section stack">
         {Number(removed) > 0 && <Callout kind="success">Removed {Number(removed)} password(s), key(s) or email address(es) before saving.</Callout>}
         {answered && working && <Callout kind="success">Answer saved. Work continues within a minute.</Callout>}
-        <LiveSection signature={`${words}${ask?.id ?? ""}${waitingOn}`}>
+        <LiveSection signature={`${words}${ask?.id ?? ""}${waitingOn}${holds.map((h) => `${h.subject}${h.period}${h.limitUsd}`).join()}`}>
+          {holds.map((hold) => <Held key={`${hold.subject}${hold.period}`} hold={hold} />)}
           {status === "needs_human" && ask ? (
             <Callout
               kind="warning" icon="person" title={`Waiting on you: ${ask.question}`}
@@ -139,7 +145,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
             </Callout>
           ) : status === "needs_human" ? (
             <Callout kind="info" icon="spinner" spin title="Your answer is saved.">Work continues within a minute.</Callout>
-          ) : working ? (
+          ) : working && paused ? null : working ? (
             <Callout kind="info" icon="spinner" spin title={`${words}.`} />
           ) : writing && own?.askId ? (
             <Callout
@@ -268,6 +274,13 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
               </dl>
             </div>
             <div className="card-footer">Cost includes the stories.</div>
+          </section>
+          <section className="card" id="limit">
+            <div className="card-header"><h2 className="card-title">Spending limit</h2></div>
+            <div className="card-body">
+              <p className="help">The most the agents may spend on this brief. Empty means no limit of its own.</p>
+              <LimitsForm subject="brief" id={request.id} rows={limit} />
+            </div>
           </section>
           <section className="card">
             <div className="card-header"><h2 className="card-title">The brief</h2></div>

@@ -24,6 +24,7 @@ export function BriefForm({ projects, current }: { projects: BriefProject[]; cur
   const [state, action, pending] = useActionState<SubmitBriefState, FormData>(submitBriefAction, {});
   const [length, setLength] = useState(0);
   const [projectId, setProjectId] = useState(current);
+  const [limit, setLimit] = useState("");
   const project = projects.find((p) => p.id === projectId) ?? projects[0];
   if (!project) return <Callout kind="warning" actions={<Link className="btn btn-primary" href="/projects/new">Create a project</Link>}>A brief belongs to a project, and there is none yet.</Callout>;
   return (
@@ -52,6 +53,11 @@ export function BriefForm({ projects, current }: { projects: BriefProject[]; cur
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         )}
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="limit">Spending limit <span className="optional">optional</span></label>
+        <p className="help" id="limit-help">The most the agents may spend on this brief, in dollars. Work pauses before passing it, and you can raise it later. Leave empty for no limit of its own.</p>
+        <span className="money money-narrow"><input className="input" id="limit" name="limit" inputMode="decimal" autoComplete="off" placeholder="No limit" value={limit} onChange={(e) => setLimit(e.target.value)} aria-describedby="limit-help" /></span>
       </div>
       <div className="field">
         <span className="label" id="path-label">Path</span>

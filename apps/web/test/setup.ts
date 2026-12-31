@@ -12,6 +12,8 @@ vi.mock("next/headers", () => ({
     delete: (arg: string | { name: string }) => void jar.delete(typeof arg === "string" ? arg : arg.name),
   }),
 }));
+// Pages are not rendered here, so there is nothing to refresh.
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => undefined }),
   usePathname: () => "/",
