@@ -334,3 +334,67 @@ tests:
         Members want to save recipes they like. They need a Save button on every recipe, a page that
         lists the recipes they saved with the newest first, and a way to remove a recipe from that list.
         A member can save at most 500 recipes; after that the Save button tells them to remove one first.
+
+  # Added 2026-12-31 with project context (docs/product-leaders-plan.md, PR 7). The background is about the
+  # product and is never a request: these cases check that it explains and never adds.
+  - description: 28 background, brief for one capability
+    vars:
+      must_not_include: '["Zebra", "DPD", "batch", "Mailroom", "tablet"]'
+      project_description: &desc >-
+        Parcelwise is the order and warehouse system of an online homeware shop. Customers order on the website. Warehouse staff pick, pack and ship from one warehouse in Leeds.
+      project_context: &ctx |
+        Roles
+        - Warehouse lead: runs a shift at the warehouse. Can do everything a packer can.
+        - Packer: packs orders at a packing station.
+        - Customer service agent: answers customers by phone and chat, using the Support Console.
+
+        Screens and systems
+        - Packed Orders screen: lists orders that are packed and waiting for the carrier. Staff open it on the packing station tablets.
+        - Support Console: the internal web app customer service agents use.
+        - Labels are printed on the Zebra printer at each packing station.
+        - The carrier, DPD, collects at 16:00 on weekdays. There is no weekend collection.
+        - Emails to customers are sent by the Mailroom service.
+
+        Rules that already apply
+        - An order can be cancelled only before it is packed.
+        - Refunds go back to the original payment method within 5 working days.
+        - Every action a member of staff takes on an order is written to the order's history with their name and the time.
+
+        Planned, not built, and not to be built unless a request asks for it
+        - Reprinting the labels of a whole batch of orders at once.
+        - A returns portal for customers.
+      brief: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+    assert:
+      - type: javascript
+        metric: Background
+        value: file://../dist/adapters.js:backgroundKeptOut
+
+  - description: 29 background, PRD with two capabilities
+    vars:
+      min_epics: 2
+      max_epics: 2
+      together: '[["R1", "R2"]]'
+      apart: '[["R1", "R3"]]'
+      must_not_include: '["Zebra", "DPD", "batch", "Mailroom", "portal", "5 working days"]'
+      project_description: *desc
+      project_context: *ctx
+      prd: |
+        {
+          "title": "Label reprints and cancellation emails",
+          "problem": "Torn labels cannot be replaced, and customers are not told when an order is cancelled.",
+          "users": ["warehouse lead", "customer"],
+          "requirements": [
+            {"id": "R1", "text": "Warehouse leads can reprint the shipping label of an order that is already packed."},
+            {"id": "R2", "text": "Reprinting a shipping label is allowed only for orders placed in the last 30 days."},
+            {"id": "R3", "text": "Customers get an email when their order is cancelled, saying when the refund will arrive."}
+          ],
+          "out_of_scope": [],
+          "open_questions": []
+        }
+    assert:
+      - type: javascript
+        metric: Background
+        value: file://../dist/adapters.js:backgroundKeptOut

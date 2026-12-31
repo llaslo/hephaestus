@@ -2,12 +2,12 @@
 # New in Hephaestus: there is no certification baseline. Any edit to the prompt is a new version:
 # add a file, raise `version`, and run the evals again before switching.
 name: requirements-auditor
-version: 1
+version: 2
 category: requirements
 defaultTier: sonnet   # 94.3% then 97.9% on Haiku, and flagged a clean PRD in 3 of 4 runs, 2026-12-29 (evals/SCORES.md)
 runtime: messages
 maxTurns: 1
 budgetUsd: 0.30
 timeoutSeconds: 300
-prompt: prompts/requirements-auditor.v1.md
+prompt: prompts/requirements-auditor.v2.md
 output: prd_audit

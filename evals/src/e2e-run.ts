@@ -27,6 +27,8 @@ export interface E2eCase {
   brief?: BriefPath | "suggest";
   /** With "suggest": the path the sizer must suggest for the run to count. */
   suggests?: BriefPath;
+  /** The project the run belongs to. Left out, it is the database's first project, which says nothing about itself. */
+  projectId?: string;
 }
 
 export interface E2eResult {
@@ -75,7 +77,7 @@ export function succeeded(expected: E2eCase["expected"], status: string, stopTyp
 /** Submit one request and run it as the worker would, until it is finished or waiting for a person. */
 export async function runCase(deps: RefineDeps, job: E2eCase & { rep: number }, source = "e2e"): Promise<E2eResult> {
   const { db } = deps;
-  const { request } = await submitRequest(db, { text: job.request, source }, deps.config.HEPH_FINGERPRINT_KEY);
+  const { request } = await submitRequest(db, { text: job.request, source, projectId: job.projectId }, deps.config.HEPH_FINGERPRINT_KEY);
   let status = "open";
   let error: string | undefined;
   try {
@@ -188,7 +190,7 @@ export async function runBrief(deps: BriefDeps, job: E2eCase & { rep: number }, 
   const github = fakeGitHub();
   const intake: IntakeDeps = { ...deps.intake, issues: github.publisher };
   const picked = job.brief === "suggest" ? undefined : job.brief;
-  const { request } = await submitRequest(db, { text: job.request, source, workflow: "intake", repo: E2E_REPO, path: picked }, config.HEPH_FINGERPRINT_KEY);
+  const { request } = await submitRequest(db, { text: job.request, source, workflow: "intake", repo: E2E_REPO, path: picked, projectId: job.projectId }, config.HEPH_FINGERPRINT_KEY);
   const id = request.id;
   const answer = (decisionId: string, payload: DecisionPayload) =>
     decide(db, { decisionId, user: deps.person, payload, key: config.HEPH_APPROVAL_KEY, allowed: config.HEPH_ALLOWED_GITHUB_USERS });

@@ -1,3 +1,4 @@
+import { sourceMarkFindings } from "../context.js";
 import type { GateVerdict } from "../gates.js";
 
 export interface Scenario {
@@ -15,19 +16,34 @@ export function parseScenarios(story: string): Scenario[] | null {
     .map((body) => ({ name: (body.split("\n")[0] ?? "").replaceAll("*", "").trim(), body }));
 }
 
+export interface StoryOptions {
+  role?: string;
+  /**
+   * The names of the project's sources. When given, every "(from: ...)" mark must name one of them, so an
+   * empty list allows no mark. Left out for a story a person wrote, which is taken as written.
+   */
+  sources?: string[];
+}
+
 /**
- * Story contract: title, one story statement, Description then Acceptance Criteria, and 2 to 5
- * Given/When/Then scenarios. Reports every problem at once, so one retry can fix them all.
+ * Story contract: title, one story statement, Description then Acceptance Criteria, 2 to 5
+ * Given/When/Then scenarios, and no mark naming a source the project does not have.
+ * Reports every problem at once, so one retry can fix them all.
  */
-export function storyGate(story: string, opts: { role?: string } = {}): GateVerdict {
-  const { statement, scenarios, format } = storyFindings(story, opts);
-  const findings = [...statement, ...scenarios, ...format];
+export function storyGate(story: string, opts: StoryOptions = {}): GateVerdict {
+  const { statement, scenarios, format, marks } = storyFindings(story, opts);
+  const findings = [...statement, ...scenarios, ...format, ...marks];
   return { gate: "G2-story", passed: findings.length === 0, findings };
 }
 
 /** The same checks, kept apart so evals can score each one. */
-export function storyFindings(story: string, opts: { role?: string } = {}) {
-  return { statement: statementFindings(story, opts.role), scenarios: scenarioFindings(story), format: formatFindings(story) };
+export function storyFindings(story: string, opts: StoryOptions = {}) {
+  return {
+    statement: statementFindings(story, opts.role),
+    scenarios: scenarioFindings(story),
+    format: formatFindings(story),
+    marks: opts.sources ? sourceMarkFindings(story, opts.sources) : [],
+  };
 }
 
 function statementFindings(story: string, role?: string): string[] {

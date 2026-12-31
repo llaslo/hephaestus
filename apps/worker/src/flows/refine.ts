@@ -10,6 +10,7 @@ import {
   eq,
   latestDraft,
   pauseRun,
+  projectContext,
   requestLeakCheck,
   schema,
   sql,
@@ -17,6 +18,7 @@ import {
   type ClaimedRun,
   type Db,
   type Persona,
+  type ProjectContext,
   type Request,
   type StoryReview,
   type Triage,
@@ -121,6 +123,8 @@ export async function runRefine(deps: RefineDeps, requestId: string): Promise<vo
 async function refine(deps: RefineDeps, request: Request, run: ClaimedRun, checkpoint: Checkpoint, ref: string): Promise<void> {
   const { db, personas, log } = deps;
   const common = { run, repo: request.repo, storyRef: ref, leakCheck: requestLeakCheck(request, deps.config.HEPH_FINGERPRINT_KEY) };
+  // What the project says about its product: background for every agent, and the only sources a story may name.
+  const context = await projectContext(db, request.projectId);
 
   if (!checkpoint.triage) {
     passed(
@@ -130,7 +134,7 @@ async function refine(deps: RefineDeps, request: Request, run: ClaimedRun, check
         persona: personas.triage,
         description: "triage: route the request",
         // The evaluated prompt has no place for findings, so a retry asks again unchanged.
-        input: () => ({ request: request.body }),
+        input: () => ({ request: request.body, context: context.block }),
         record: async (tx, { operationId }, triage) => {
           checkpoint.triage = { ...triage, operationId };
           await updateRun(tx, run, { stage: "stories", checkpoint });
@@ -145,7 +149,7 @@ async function refine(deps: RefineDeps, request: Request, run: ClaimedRun, check
     throw new Halt({ kind: "stopped", stop: { type, findings: [reason], operationId } });
   }
   const { role, features } = triage;
-  for (const [index, feature] of features.entries()) await writeStory(deps, request, run, common, { index, feature, role });
+  for (const [index, feature] of features.entries()) await writeStory(deps, request, run, common, context, { index, feature, role });
 
   // Approved is not finished while details are undecided. A person's own story is taken as written.
   const approved = await db
@@ -175,6 +179,7 @@ async function writeStory(
   request: Request,
   run: ClaimedRun,
   common: Pick<Parameters<typeof runStep>[1], "run" | "repo" | "storyRef" | "leakCheck">,
+  context: ProjectContext,
   { index, feature, role }: { index: number; feature: string; role: string },
 ): Promise<void> {
   const { db, personas } = deps;
@@ -190,7 +195,7 @@ async function writeStory(
           step: `${label}-review-${draft.round}`,
           persona: personas.reviewer,
           description: `review: story ${index + 1}, draft ${draft.round}`,
-          input: () => ({ request: feature, story: draft.body }),
+          input: () => ({ request: feature, story: draft.body, context: context.block }),
           record: async (tx, { operationId }, review) => {
             await updateRun(tx, run); // never record for a run we no longer own
             await tx
@@ -226,10 +231,10 @@ async function writeStory(
         step: `${label}-write-${round}`,
         persona: personas.writer,
         description: `write: story ${index + 1}, draft ${round}`,
-        outputOptions: { role },
+        outputOptions: { role, sources: context.sources.map((s) => s.name) },
         input: (feedback) => {
           const all = feedback.length ? [...findings, { type: "format", detail: feedback.join("; ") }] : findings;
-          return { request: feature, findings: all.length ? JSON.stringify(all) : "" };
+          return { request: feature, findings: all.length ? JSON.stringify(all) : "", context: context.block };
         },
         record: async (tx, { operationId }, body) => {
           await updateRun(tx, run);

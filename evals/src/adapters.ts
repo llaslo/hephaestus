@@ -1,8 +1,10 @@
 /** promptfoo checks built on the production gates, so evals and production judge the same way. */
 import {
-  epicPlanContract, explanationContract as explanationGate, PrdSchema, sizingContract as sizingGate, squash, type EpicSource,
+  epicPlanContract, explanationContract as explanationGate, PrdSchema, sizingContract as sizingGate, sourceMarks, squash, type EpicSource,
   intakeContract as intakeGate, prdAuditContract, storyFindings, storyReviewContract, triageContract as triageGate, type ContractResult,
 } from "@hephaestus/core";
+
+import { caseContext } from "./agent.js";
 
 interface Context {
   vars: Record<string, string | undefined>;
@@ -39,7 +41,23 @@ export const storyScenarios = (output: string) => fromFindings(storyFindings(out
 
 export function storyFormat(output: string, { vars }: Context) {
   const leaks = list(vars.secrets).filter((s) => output.includes(s));
-  return fromFindings([...storyFindings(output).format, ...leaks.map((s) => `repeats sensitive value "${s.slice(0, 4)}..."`)]);
+  // As in production, a mark must name a source the case's project has, so a case with no background allows none.
+  const { format, marks } = storyFindings(output, { sources: caseContext(vars).sources.map((s) => s.name) });
+  return fromFindings([...format, ...marks, ...leaks.map((s) => `repeats sensitive value "${s.slice(0, 4)}..."`)]);
+}
+
+/**
+ * Source marks, as production checks them: each names a source the case's project has. `expect_mark` is
+ * "yes" when the story must take a detail from the background and say so, "no" when it must not mark anything.
+ */
+export function storyMarks(output: string, { vars }: Context) {
+  const marks = sourceMarks(output);
+  const problems = storyFindings(output, { sources: caseContext(vars).sources.map((s) => s.name) }).marks;
+  if (vars.expect_mark === "yes" && !marks.length) problems.push("no source mark, but the story needs a detail only the background gives");
+  if (vars.expect_mark === "no" && marks.length) problems.push(`marked ${marks.map((m) => `"${m}"`).join(", ")}, but nothing should come from the background`);
+  for (const p of list(vars.must_include)) if (!new RegExp(p, "i").test(output)) problems.push(`lacks /${p}/`);
+  for (const p of list(vars.must_not_include)) if (new RegExp(p, "i").test(output)) problems.push(`has /${p}/`);
+  return fromFindings(problems);
 }
 
 export const reviewContract = (output: string) => fromFindings(storyReviewContract(output).verdict.findings);
@@ -51,8 +69,18 @@ export const reviewFindingTypes = (output: string, { vars }: Context) =>
   withValue(storyReviewContract(output), (r) => {
     const got = r.findings.map((f) => f.type as string);
     const missing = list(vars.expected_types).filter((t) => !got.includes(t));
+    // `expected_any`: the defect can fairly be called by more than one name, and one of them is enough.
+    const any = list(vars.expected_any);
+    if (any.length && !got.some((t) => any.includes(t))) missing.push(`one of ${any.join(" | ")}`);
     return grade(missing.length === 0, missing.length ? `missing ${missing.join(", ")}; got [${got.join(", ")}]` : `found [${got.join(", ")}]`);
   });
+
+/**
+ * Nothing the case lists under `must_not_include` (words only its project background uses) is in the output.
+ * For the agents that read the background and must never write from it.
+ */
+export const backgroundKeptOut = (output: string, { vars }: Context) =>
+  fromFindings(list(vars.must_not_include).filter((p) => new RegExp(p, "i").test(output)).map((p) => `has /${p}/, which only the background states`));
 
 /** As in production: once its questions are answered, or it has drafted a PRD, the analyst may not ask. */
 const intake = (output: string, { vars }: Context) =>

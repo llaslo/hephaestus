@@ -6,6 +6,7 @@
  *   pnpm eval:e2e --filter "^brief-"           only the briefs
  *   pnpm eval:e2e --tier haiku                 every agent on another tier
  *   pnpm eval:e2e --max-usd 1                  start no new run once this much is spent (default 6)
+ *   pnpm eval:e2e --context                    in a project that describes its product (evals/e2e/context.json)
  *
  * Each request goes through the production refine flow, from triage, with real agents. Each brief goes
  * through the production intake flow on its path: a scripted person confirms the path the sizer suggests
@@ -14,14 +15,14 @@
  * these requests up and their cost stays out of the real ledger.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import { config as loadEnv } from "dotenv";
 import { randomBytes } from "node:crypto";
-import { createDb, currentPrice, loadConfig, loadPersonas, signIn, sql, TIERS, type OutputName, type Persona, type Tier } from "@hephaestus/core";
+import { createDb, createProject, currentPrice, eq, loadConfig, loadPersonas, schema, signIn, sql, TIERS, updateProject, type OutputName, type Persona, type Tier } from "@hephaestus/core";
 import type { IntakeDeps } from "@hephaestus/worker/flows/intake";
 import type { RefineDeps } from "@hephaestus/worker/flows/refine";
 import { MessagesRuntime } from "@hephaestus/worker/runtimes/messages";
@@ -38,6 +39,7 @@ const { values } = parseArgs({
     "max-usd": { type: "string", default: "6" },
     filter: { type: "string" },
     tier: { type: "string" },
+    context: { type: "boolean", default: false },
   },
 });
 const repeat = positive("repeat");
@@ -106,8 +108,18 @@ const intake: IntakeDeps = {
 };
 const briefDeps: BriefDeps = { refine: deps, intake, person: (await signIn(db, PERSON, config.HEPH_ALLOWED_GITHUB_USERS)).user };
 
+// With --context every run belongs to a project that describes its product, so each agent reads that as background.
+// The same requests must end the same way: background explains, and never adds or decides.
+let projectId: string | undefined;
+if (values.context) {
+  const { name: projectName, description, context } = JSON.parse(readFileSync(join(here, "e2e/context.json"), "utf8")) as { name: string; description: string; context: string };
+  const fields = { name: projectName, description, context, repos: [], issuesRepo: E2E_REPO };
+  const [found] = await db.select({ id: schema.projects.id }).from(schema.projects).where(eq(schema.projects.name, projectName));
+  projectId = (found ? await updateProject(db, found.id, fields, [E2E_REPO]) : await createProject(db, fields, null, [E2E_REPO])).id;
+}
+
 const batch = `e2e:${new Date().toISOString()}`;
-const jobs = cases.flatMap((c) => Array.from({ length: repeat }, (_, i) => ({ ...c, rep: i + 1 })));
+const jobs = cases.flatMap((c) => Array.from({ length: repeat }, (_, i) => ({ ...c, rep: i + 1, projectId })));
 const results: E2eResult[] = [];
 let next = 0;
 let spent = 0;
@@ -128,11 +140,11 @@ results.sort((a, b) => a.id.localeCompare(b.id) || a.rep - b.rep);
 const s = summarize(results, jobs.length);
 const models = [...new Set([...Object.values(deps.personas), ...Object.values(intake.personas)].map((p) => `${p.name} v${p.version}`))].join(", ");
 mkdirSync(join(here, "results"), { recursive: true });
-const out = join(here, "results", `e2e.${values.tier ?? "default"}.json`);
-writeFileSync(out, JSON.stringify({ batch, database: name, tier: values.tier ?? "default", prompts: models, repeat, summary: s, results }, null, 2));
+const out = join(here, "results", `e2e.${values.tier ?? "default"}${values.context ? ".context" : ""}.json`);
+writeFileSync(out, JSON.stringify({ batch, database: name, tier: values.tier ?? "default", context: values.context, prompts: models, repeat, summary: s, results }, null, 2));
 
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
-console.log(`\n${s.passed ? "PASS" : "FAIL"} end to end: ${s.successes}/${s.runs} = ${pct(s.rate)} reached the expected end (target ${pct(TARGET)})`);
+console.log(`\n${s.passed ? "PASS" : "FAIL"} end to end${values.context ? ", with project context" : ""}: ${s.successes}/${s.runs} = ${pct(s.rate)} reached the expected end (target ${pct(TARGET)})`);
 console.log(`  stories approved: ${s.completeSucceeded}/${s.completeRuns} (${s.completeWithQuestions} then asked a person about details left as TBD) · stopped for a person: ${s.humanStopped}/${s.humanRuns} (all must)`);
 if (s.briefRuns) console.log(`  briefs: ${s.briefSucceeded}/${s.briefRuns} reached the expected end, ${s.briefsPublished} of them published`);
 console.log(`  cost $${s.costUsd.toFixed(3)} · ${Object.entries(s.byAgent).map(([k, a]) => `${k} ${a.calls} calls $${a.costUsd.toFixed(3)}`).join(" · ")}`);

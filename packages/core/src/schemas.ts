@@ -75,7 +75,7 @@ export const TriageSchema = z.discriminatedUnion("decision", [
 export type Triage = z.infer<typeof TriageSchema>;
 
 const storyFinding = z.object({
-  type: z.enum(["invention", "coverage", "unmet-condition", "secret", "format", "judgment"]),
+  type: z.enum(["invention", "coverage", "unmet-condition", "secret", "format", "judgment", "source"]),
   detail: z.string(),
 });
 

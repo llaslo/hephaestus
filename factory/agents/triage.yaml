@@ -1,13 +1,14 @@
 # Routes one feature request: ready, split, or needs a human.
-# v3 is the evaluated certification text with one change, made after a real request: the role is one singular role.
+# v3 was the evaluated certification text with one change, made after a real request: the role is one singular role.
+# v4 adds the project's background, which explains the request and never adds to it (evals/SCORES.md, 2026-12-31).
 # Any edit is a new version: add a file, raise `version`, and run the evals again before switching.
 name: triage
-version: 3
+version: 4
 category: triage
 defaultTier: haiku   # scored 100.0% on Haiku, 2026-12-29 (evals/SCORES.md)
 runtime: messages
 maxTurns: 1
 budgetUsd: 0.20
 timeoutSeconds: 300
-prompt: prompts/triage.v3.md
+prompt: prompts/triage.v4.md
 output: triage

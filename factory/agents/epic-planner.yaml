@@ -3,12 +3,12 @@
 # New in Hephaestus: there is no certification baseline. Any edit to the prompt is a new version:
 # add a file, raise `version`, and run the evals again before switching.
 name: epic-planner
-version: 1
+version: 2
 category: requirements
 defaultTier: haiku
 runtime: messages
 maxTurns: 1
 budgetUsd: 0.10
 timeoutSeconds: 300
-prompt: prompts/epic-planner.v1.md
+prompt: prompts/epic-planner.v2.md
 output: epics

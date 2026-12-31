@@ -76,7 +76,7 @@ Triage routes the request. Each feature then gets a story, which a reviewer appr
 
 ### Projects
 
-A project is one product: its name, a short description, background for a newcomer, the repositories it lives in, and the one repository its issues go to. Open **Projects** in the web app to add or change one. Everyone who can sign in sees every project. The first project is made for you by `pnpm db:migrate` from `HEPH_REPOS`, and everything submitted before projects existed is in it. A brief is submitted to a project, and the Briefs and Stories lists show one project at a time; a switcher appears above them when there is more than one. The background text is saved but not yet given to the agents.
+A project is one product: its name, a short description, background for a newcomer, the repositories it lives in, and the one repository its issues go to. Open **Projects** in the web app to add or change one. Everyone who can sign in sees every project. The first project is made for you by `pnpm db:migrate` from `HEPH_REPOS`, and everything submitted before projects existed is in it. A brief is submitted to a project, and the Briefs and Stories lists show one project at a time; a switcher appears above them when there is more than one. Every agent reads the project's description and context as background about the product. It helps them understand a brief, and it never adds to one: a feature, rule or number that only the background states is not built. A story may take a detail the request needs and the background gives, and then marks it with where it came from, for example "(from: Project context)". A mark that names a source the project does not have is refused by code, and the reviewer checks that the source really says it.
 
 ### Spending limits
 

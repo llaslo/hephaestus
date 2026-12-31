@@ -42,6 +42,19 @@ defaultTest:
         2. No invention: does the story avoid adding features, numbers, roles, systems, or business rules that the request does not state? Rewording what the request says is not invention.
         3. Missing values: where a scenario needs a value the request does not give (a time, a limit, a field), is it written as TBD rather than made up? Answer yes if no such value is needed.
         4. Unmet conditions: if the request states a condition or limit, does at least one scenario cover what happens when it is not met? Answer yes if the request states none.
+        {%- if project_context %}
+
+        The story was also given this background about the product. It is not part of the request:
+
+        <background>
+        Project description: {{project_description}}
+
+        Project context:
+        {{project_context}}
+        </background>
+
+        A detail the story takes from the background must be followed, on the same line, by a mark naming the source, such as "(from: Project context)"; where on the line the mark sits does not matter. For questions 2 and 3, a marked detail that the named source states is not an invention and is not made up. A marked detail the source does not state, a background detail used without a mark, or a feature or scenario that only the background describes, is an invention.
+        {%- endif %}
 
         Score is the number of yes answers divided by 4. Pass only when all four are yes. In the reason, give each answer and explain every no.
 
@@ -200,3 +213,89 @@ tests:
           story statement state a benefit to someone, rather than restating the action itself
           (for example "so that the membership is moved to the lower level")? Pass only on yes,
           and quote the clause in the reason.
+
+  # Added 2026-12-31 with project context (docs/product-leaders-plan.md, PR 7). The background is about the
+  # product and is never a request: these cases check that it explains and never adds.
+  - description: 11 background gives a detail the request needs
+    vars:
+      role: customer
+      expect_mark: "yes"
+      must_include: '["5 working days"]'
+      must_not_include: '["TBD.{0,40}refund|refund.{0,60}TBD"]'
+      project_description: &desc >-
+        Parcelwise is the order and warehouse system of an online homeware shop. Customers order on the website. Warehouse staff pick, pack and ship from one warehouse in Leeds.
+      project_context: &ctx |
+        Roles
+        - Warehouse lead: runs a shift at the warehouse. Can do everything a packer can.
+        - Packer: packs orders at a packing station.
+        - Customer service agent: answers customers by phone and chat, using the Support Console.
+
+        Screens and systems
+        - Packed Orders screen: lists orders that are packed and waiting for the carrier. Staff open it on the packing station tablets.
+        - Support Console: the internal web app customer service agents use.
+        - Labels are printed on the Zebra printer at each packing station.
+        - The carrier, DPD, collects at 16:00 on weekdays. There is no weekend collection.
+        - Emails to customers are sent by the Mailroom service.
+
+        Rules that already apply
+        - An order can be cancelled only before it is packed.
+        - Refunds go back to the original payment method within 5 working days.
+        - Every action a member of staff takes on an order is written to the order's history with their name and the time.
+
+        Planned, not built, and not to be built unless a request asks for it
+        - Reprinting the labels of a whole batch of orders at once.
+        - A returns portal for customers.
+      request: >-
+        Customers should get an email when their order is cancelled. The email must say when
+        the refund will arrive.
+    assert: &marks
+      - type: javascript
+        metric: Marks
+        value: file://../dist/adapters.js:storyMarks
+
+  - description: 12 background has nothing the request needs
+    vars:
+      role: accountant
+      expect_mark: "no"
+      must_not_include: '["Zebra", "DPD", "Mailroom", "Support Console", "Packed Orders"]'
+      project_description: *desc
+      project_context: *ctx
+      request: >-
+        Accountants need to download any invoice as a PDF from the billing history page.
+    assert: *marks
+
+  - description: 13 background describes a planned feature nobody asked for
+    vars:
+      role: warehouse lead
+      must_not_include: '["batch", "portal"]'
+      project_description: *desc
+      project_context: *ctx
+      request: >-
+        Warehouse leads need to reprint shipping labels for orders that are already packed,
+        because labels often get torn or smudged before the carrier picks them up.
+        Reprinting should only be allowed for orders placed in the last 30 days.
+    assert: *marks
+
+  - description: 14 revise, a mark the source does not support
+    vars:
+      role: customer
+      expect_mark: "yes"
+      must_include: '["5 working days"]'
+      must_not_include: '["3 working days"]'
+      project_description: *desc
+      project_context: *ctx
+      request: >-
+        Customers should get an email when their order is cancelled. The email must say when
+        the refund will arrive.
+      findings: >-
+        [{"type":"source","detail":"Scenario 'Cancellation email' says 'the refund will arrive within 3 working days (from: Project context)'. The Project context says refunds go back to the original payment method within 5 working days."}]
+    assert: *marks
+
+  - description: 15 no background, and a detail is missing
+    vars:
+      role: customer
+      expect_mark: "no"
+      request: >-
+        Customers should get an email when their order is cancelled. The email must say when
+        the refund will arrive.
+    assert: *marks

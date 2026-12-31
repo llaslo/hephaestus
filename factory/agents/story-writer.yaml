@@ -1,14 +1,15 @@
 # Writes one user story for one feature request, or fixes a draft from the reviewer's findings.
 # v6 is the evaluated certification text with one change, made after a real request: one singular role, and a reason
-# that is not the task restated.
+# that is not the task restated. v7 adds the project's background: a detail the request needs and the background
+# gives is used and marked with its source, and nothing else is taken from it (evals/SCORES.md, 2026-12-31).
 # Any edit is a new version: add a file, raise `version`, and run the evals again before switching.
 name: story-writer
-version: 6
+version: 7
 category: story_writing
 defaultTier: haiku   # scored 99.1% on Haiku, 2026-12-29 (evals/SCORES.md)
 runtime: messages
 maxTurns: 1
 budgetUsd: 0.20
 timeoutSeconds: 300
-prompt: prompts/story-writer.v6.md
+prompt: prompts/story-writer.v7.md
 output: story

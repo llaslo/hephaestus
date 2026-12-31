@@ -34,13 +34,14 @@ export function ProjectForm({ project, publishable }: { project: ProjectFields; 
       </div>
       <div className="field">
         <label className="label" htmlFor="description">Description <span className="optional">optional</span></label>
-        <p className="help" id="description-help">One or two sentences: what the product is and who uses it.</p>
+        <p className="help" id="description-help">One or two sentences: what the product is and who uses it. The agents read this as background.</p>
         <textarea className="textarea" id="description" name="description" rows={2} maxLength={500} value={f.description} onChange={set("description")} aria-describedby="description-help" />
       </div>
       <div className="field">
         <label className="label" htmlFor="context">Detailed context <span className="optional">optional</span></label>
         <p className="help" id="context-help">
-          Background a newcomer would need: how the product works, its users, its terms, its limits. It is saved now and not yet given to the agents.
+          Background a newcomer would need: how the product works, its users, its terms, its limits. The agents read it to understand a
+          brief, and never build from it. When a story takes a detail from it, the story says so, for example &ldquo;(from: Project context)&rdquo;.
           Leave out passwords, keys and email addresses.
         </p>
         <textarea className="textarea" id="context" name="context" rows={12} maxLength={MAX_CONTEXT} value={f.context} onChange={set("context")} aria-describedby="context-help" />

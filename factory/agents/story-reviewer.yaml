@@ -1,13 +1,14 @@
 # Looks for real defects in a story, compared with the request it was written from.
-# The prompt is the evaluated certification text, unchanged. Any edit is a new version: add a
-# file, raise `version`, and run the evals again before switching.
+# v2 was the evaluated certification text, unchanged. v3 adds the project's background: it checks that a marked
+# detail is really in the source it names, and accepts a plain inferred reason (evals/SCORES.md, 2026-12-31).
+# Any edit is a new version: add a file, raise `version`, and run the evals again before switching.
 name: story-reviewer
-version: 2
+version: 3
 category: requirements
 defaultTier: sonnet   # 94.2% on Haiku, below the 95% target, 2026-12-29 (evals/SCORES.md)
 runtime: messages
 maxTurns: 1
 budgetUsd: 0.20
 timeoutSeconds: 300
-prompt: prompts/story-reviewer.v2.md
+prompt: prompts/story-reviewer.v3.md
 output: story_review
