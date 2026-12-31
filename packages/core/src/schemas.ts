@@ -4,7 +4,7 @@ import { TIERS } from "./models.js";
 import { RUNTIMES } from "./placement.js";
 
 /** What a persona returns. How each one is written and checked is in outputs.ts. */
-export const OUTPUT_NAMES = ["change_proposal", "triage", "story", "story_review", "intake", "prd_audit", "epics", "sizing"] as const;
+export const OUTPUT_NAMES = ["change_proposal", "triage", "story", "story_review", "intake", "prd_audit", "epics", "sizing", "explanation"] as const;
 export type OutputName = (typeof OUTPUT_NAMES)[number];
 
 const PersonaFields = z.strictObject({
@@ -149,6 +149,31 @@ export type EpicPlan = z.infer<typeof EpicPlanSchema>;
  */
 export const SizingSchema = z.object({ path: z.enum(["prd", "epic"]), reason: text.max(500) });
 export type Sizing = z.infer<typeof SizingSchema>;
+
+/** What can be wrong with what a person wrote, as a short label for them. */
+export const PROBLEM_KINDS = ["unmeasurable", "vague", "conflict", "no_actor", "missing_detail", "not_a_feature", "security"] as const;
+export const MAX_PROBLEMS = 5;
+
+/**
+ * Why work stopped, for the person who must fix it. `quote` is copied from their own text, or empty when
+ * something is missing altogether. An example is a wording to use in place of the quote, or a sentence to add
+ * when the quote is empty; for a question about a brief, it is an example answer. Examples may hold details
+ * the explainer made up: a person chooses one and edits it, and nothing is used unless they do.
+ */
+export const ExplanationSchema = z.object({
+  problems: z
+    .array(
+      z.object({
+        quote: z.string().trim().max(300),
+        kind: z.enum(PROBLEM_KINDS),
+        explanation: text.max(400),
+        examples: z.array(text.max(400)).min(2).max(3),
+      }),
+    )
+    .min(1)
+    .max(MAX_PROBLEMS),
+});
+export type Explanation = z.infer<typeof ExplanationSchema>;
 
 /**
  * Agents return their structured result as the LAST ```json fenced block in their final message.

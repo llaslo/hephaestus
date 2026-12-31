@@ -46,14 +46,14 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
   const person = () => signIn(db, { id: ALICE, login: "alice" }, allowed);
 
   /** A brief whose path the person picked when they submitted it: a PRD first, unless `path` says otherwise. Null leaves it to the sizer. */
-  async function setup(steps: Step[], opts: { text?: string; config?: Partial<Config>; path?: "prd" | "epic" | null } = {}) {
+  async function setup(steps: Step[], opts: { text?: string; config?: Partial<Config>; path?: "prd" | "epic" | null; explainer?: boolean } = {}) {
     const { request } = await submitRequest(db, { text: opts.text ?? BRIEF, source: "test", workflow: "intake", path: opts.path === null ? undefined : (opts.path ?? "prd") }, FP);
     const calls: AgentTask[] = [];
     let hung = () => {};
     const hanging = new Promise<void>((r) => (hung = r));
     let release = (_: string) => {};
     const deps: IntakeDeps = {
-      db, personas,
+      db, personas: opts.explainer ? { ...personas, explainer: all.get("explainer") as IntakeDeps["personas"]["explainer"] } : personas,
       issues: { proposeIssue: async () => { throw new Error("nothing is published before the stories exist"); }, addSubIssue: async () => { throw new Error("nothing is published before the stories exist"); } },
       policy: { defaultRuntime: "messages", byPersona: {}, byRepo: {}, pinnedRepos: [] },
       config: { HEPH_DAILY_BUDGET_USD: 1e6, HEPH_RUN_BUDGET_USD: 100, HEPH_MAX_LOCAL_WAIT_SECONDS: 0, HEPH_FINGERPRINT_KEY: FP, HEPH_APPROVAL_KEY: KEY, HEPH_ALLOWED_GITHUB_USERS: allowed, ...opts.config } as Config,
@@ -236,6 +236,24 @@ describe.skipIf(!url)("brief-to-PRD workflow (integration)", async () => {
     expect((await t.ask()).type).toBe("prd_approval");
     expect((await t.runs()).map((r) => r.status)).toEqual(["blocked", "blocked"]);
     expect((await briefView(db, t.id))!.answers).toEqual([{ question: "Which orders?", answer: "Packed ones." }, { question: "Who may reprint?", answer: "" }]);
+  });
+
+  it("the analyst's questions come with the words in the brief each is about, and example answers", async () => {
+    const entry = (quote: string) => ({ quote, kind: "missing_detail", explanation: "It does not say.", examples: ["Orders packed today.", "Any packed order."] });
+    const two = JSON.stringify({ problems: [entry("packed orders"), entry("")] });
+    const one = JSON.stringify({ problems: [entry("packed orders")] });
+    // One entry too few is refused: there must be one per question, in order.
+    const t = await setup([ASK, one, two], { explainer: true });
+    await t.go();
+    expect(await t.ask()).toMatchObject({
+      type: "clarify",
+      context: { questions: ["Which orders?", "Who may reprint?"], explanation: { text: BRIEF, problems: [{ quote: "packed orders" }, { quote: "" }] } },
+    });
+    expect(t.calls[1]!.prompt).toContain("1. Which orders?\n2. Who may reprint?");
+    expect((await t.ops()).map((o) => [o.persona, o.status])).toEqual([["intake-analyst", "succeeded"], ["explainer", "failed_gate"], ["explainer", "succeeded"]]);
+    // Asking again does not ask the explainer again.
+    await t.go();
+    expect(t.calls).toHaveLength(3);
   });
 
   it("asks only once: more questions after the answers are sent back as a mistake", async () => {

@@ -1,6 +1,6 @@
 /** promptfoo checks built on the production gates, so evals and production judge the same way. */
 import {
-  epicPlanContract, PrdSchema, sizingContract as sizingGate, type EpicSource,
+  epicPlanContract, explanationContract as explanationGate, PrdSchema, sizingContract as sizingGate, squash, type EpicSource,
   intakeContract as intakeGate, prdAuditContract, storyFindings, storyReviewContract, triageContract as triageGate, type ContractResult,
 } from "@hephaestus/core";
 
@@ -139,3 +139,35 @@ export const sizingContract = (output: string) => fromFindings(sizingGate(output
 
 export const sizingPath = (output: string, { vars }: Context) =>
   withValue(sizingGate(output), (s) => grade(s.path === vars.expected_path, `got ${s.path}, expected ${vars.expected_path}: ${s.reason}`));
+
+/** As in production: an explanation is checked against the person's text, and against the questions when there are any. */
+const explained = (output: string, { vars }: Context) => {
+  const questions = (vars.questions ?? "").split("\n").filter((l) => /^\s*\d+\./.test(l)).length;
+  return explanationGate(output, { text: vars.text ?? "", ...(questions ? { questions } : {}) });
+};
+
+export const explanationContract = (output: string, context: Context) => fromFindings(explained(output, context).verdict.findings);
+
+/**
+ * A quote covers the words the case expects: one of `expected_quotes` is inside a quote, or a quote is inside
+ * one of them. With `quote_optional`, no quote at all also passes: something is missing rather than wrong.
+ * `min_problems` asks for at least that many problems.
+ */
+export const explanationQuote = (output: string, context: Context) =>
+  withValue(explained(output, context), (e) => {
+    const { vars } = context;
+    const min = Number(vars.min_problems ?? 1);
+    if (e.problems.length < min) return grade(false, `${e.problems.length} problem(s), expected at least ${min}`);
+    const quotes = e.problems.map((p) => squash(p.quote).toLowerCase()).filter(Boolean);
+    const wanted = list(vars.expected_quotes).map((q) => squash(q).toLowerCase());
+    if (!quotes.length) return grade(vars.quote_optional === "true", vars.quote_optional === "true" ? "no quote, and none is needed" : `no quote, expected one of: ${wanted.join(" | ")}`);
+    const hit = quotes.some((q) => wanted.some((w) => q.includes(w) || (q.length >= 3 && w.includes(q))));
+    return grade(hit, hit ? `quoted: ${quotes.join(" | ")}` : `quoted "${quotes.join(" | ")}", expected one of: ${wanted.join(" | ")}`);
+  });
+
+export const explanationKind = (output: string, context: Context) =>
+  withValue(explained(output, context), (e) => {
+    const got = e.problems.map((p) => p.kind as string);
+    const wanted = list(context.vars.expected_kinds);
+    return grade(got.some((k) => wanted.includes(k)), `got [${got.join(", ")}], expected one of [${wanted.join(", ")}]`);
+  });

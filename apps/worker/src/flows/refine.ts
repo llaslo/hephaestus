@@ -21,6 +21,7 @@ import {
   type StoryReview,
   type Triage,
 } from "@hephaestus/core";
+import { explain, type ExplainedStop, type Explainer } from "../explain.js";
 import { recoverRun, runStep, whileOwned, type FlowDeps, type StepOutcome } from "../step.js";
 
 export interface RefineDeps extends FlowDeps {
@@ -28,6 +29,8 @@ export interface RefineDeps extends FlowDeps {
     triage: Persona & { output: "triage" };
     writer: Persona & { output: "story" };
     reviewer: Persona & { output: "story_review" };
+    /** Explains a stop to the person. Optional: without it a stop is shown with its fixed wording. */
+    explainer?: Explainer;
   };
 }
 
@@ -41,6 +44,8 @@ interface Checkpoint extends Record<string, unknown> {
   triage?: Triage & { operationId: string | null };
   /** The answer this run started from, if any. */
   decisionId?: string;
+  /** The explanation of the stop this run ended at, once the explainer has given it. */
+  explained?: ExplainedStop;
 }
 
 /** Why the workflow needs a person, worded for the person who must act. */
@@ -252,6 +257,21 @@ function passed<T>(outcome: StepOutcome<T>, feature?: Stop["feature"]): Extract<
 async function askPerson(deps: RefineDeps, request: Request, run: ClaimedRun, checkpoint: Checkpoint, stop: Stop): Promise<void> {
   const { db, log } = deps;
   const { role, features } = checkpoint.triage && checkpoint.triage.decision !== "needs-human" ? checkpoint.triage : {};
+  // What the person wrote: the request, or the feature as they worded it when their answer replaced triage.
+  const own = checkpoint.triage?.operationId === null && stop.feature ? features?.[stop.feature.index] : undefined;
+  const [draft] = stop.feature?.draftId ? await db.select().from(schema.storyDrafts).where(eq(schema.storyDrafts.id, stop.feature.draftId)) : [];
+  const explanation = await explain(deps, {
+    persona: deps.personas.explainer,
+    run,
+    checkpoint,
+    repo: request.repo,
+    storyRef: `request:${request.id}`,
+    leakCheck: () => requestLeakCheck(request, deps.config.HEPH_FINGERPRINT_KEY),
+    stop,
+    text: own ?? request.body,
+    findings: stop.findings,
+    story: draft?.body,
+  });
   const id = await db.transaction(async (tx) => {
     await updateRun(tx as unknown as Db, run, { status: "blocked", checkpoint, endedAt: new Date() });
     await tx.update(schema.requests).set({ status: "needs_human", updatedAt: new Date() }).where(eq(schema.requests.id, request.id));
@@ -263,7 +283,7 @@ async function askPerson(deps: RefineDeps, request: Request, run: ClaimedRun, ch
         raisedByOperationId: stop.operationId,
         type: stop.type,
         question: QUESTIONS[stop.type],
-        context: { lastFindings: stop.findings, role, features, featureIndex: stop.feature?.index, draftId: stop.feature?.draftId },
+        context: { lastFindings: stop.findings, role, features, featureIndex: stop.feature?.index, draftId: stop.feature?.draftId, ...(explanation ? { explanation } : {}) },
         options: [
           ...(OPERATIONAL_STOPS.has(stop.type) ? [{ key: "continue", label: "Continue from where it stopped" }] : []),
           { key: "proceed", label: "Correct the features or stories, then continue" },

@@ -1,7 +1,8 @@
 import type { z } from "zod";
 import type { GateVerdict } from "../gates.js";
-import { EpicPlanSchema, IntakeSchema, PrdAuditSchema, SizingSchema, StoryReviewSchema, TriageSchema, type EpicPlan, type Intake, type PrdAudit, type Sizing, type StoryReview, type Triage } from "../schemas.js";
+import { EpicPlanSchema, ExplanationSchema, IntakeSchema, PrdAuditSchema, SizingSchema, StoryReviewSchema, TriageSchema, type EpicPlan, type Explanation, type Intake, type PrdAudit, type Sizing, type StoryReview, type Triage } from "../schemas.js";
 import { epicsGate, type EpicSource } from "./epics.js";
+import { explanationGate, type ExplainSource } from "./explanation.js";
 import { prdGate } from "./prd.js";
 
 export type ContractResult<T> = { verdict: GateVerdict; value: T } | { verdict: GateVerdict; value: null };
@@ -61,3 +62,11 @@ export function epicPlanContract(output: string, source: EpicSource): ContractRe
 
 /** A path and a reason. Nothing more can be checked: whether the path is right is for a person to say. */
 export const sizingContract = (output: string): ContractResult<Sizing> => bareJson("sizing-contract", SizingSchema, output);
+
+/** A well-formed explanation must also quote the person's own words and speak to them plainly: see explanationGate. */
+export function explanationContract(output: string, source: ExplainSource): ContractResult<Explanation> {
+  const result = bareJson("explanation-contract", ExplanationSchema, output);
+  if (result.value === null) return result;
+  const verdict = explanationGate(result.value, source);
+  return verdict.passed ? result : { verdict, value: null };
+}

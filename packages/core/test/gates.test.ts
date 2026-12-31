@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  explanationContract,
   findSecrets,
   fingerprintSecrets,
   leakGate,
@@ -143,5 +144,46 @@ describe("secret redaction", () => {
   it("does not repeat the secret in its finding", () => {
     const v = leakGate("hunter2secret", fingerprintSecrets(["hunter2secret"], "k"), "k");
     expect(v.findings.join()).not.toContain("hunter2");
+  });
+});
+
+describe("explanation gate", () => {
+  const text = "Shoppers can search by name.\nSearch should be   fast. Support agents see the results.";
+  const one = (patch: Record<string, unknown> = {}) =>
+    JSON.stringify({ problems: [{ quote: "Search should be fast.", kind: "unmeasurable", explanation: "Nobody could test fast.", examples: ["Results appear within 2 seconds.", "Results appear before the shopper stops typing."], ...patch }] });
+  const findings = (output: string, questions?: number) => explanationContract(output, { text, questions }).verdict.findings;
+
+  it("accepts a quote that is in the person's text, whatever the spacing, and an empty one", () => {
+    expect(findings(one())).toEqual([]);
+    expect(findings(one({ quote: "" }))).toEqual([]);
+    expect(explanationContract(one(), { text }).value?.problems[0]).toMatchObject({ kind: "unmeasurable" });
+  });
+
+  it("refuses a quote the person did not write, so a highlight can never point at an agent's words", () => {
+    expect(findings(one({ quote: "Search must be fast." }))[0]).toContain("is not in the text word for word");
+    expect(findings(one({ quote: "search should be fast." }))[0]).toContain("is not in the text word for word");
+    expect(explanationContract(one({ quote: "Search must be fast." }), { text }).value).toBeNull();
+  });
+
+  it("refuses examples that repeat the quote or each other, and too few or too many", () => {
+    expect(findings(one({ examples: ["Search should be fast.", "Results appear within 2 seconds."] }))[0]).toContain("repeats the quote");
+    expect(findings(one({ examples: ["Within 2 seconds.", "within 2  seconds."] }))[0]).toContain("two examples are the same");
+    expect(findings(one({ examples: ["Only one."] }))).not.toEqual([]);
+    expect(findings(one({ examples: ["a", "b", "c", "d"] }))).not.toEqual([]);
+  });
+
+  it("refuses the factory's own words in an explanation, unless the person's text uses them", () => {
+    expect(findings(one({ explanation: "The reviewer rejected three drafts." }))[0]).toContain('"reviewer", "draft"');
+    expect(findings(one({ explanation: "The story leaves this as TBD." }))[0]).toContain("TBD");
+    // The person wrote about support agents, so the explanation may too. Examples are theirs to word.
+    expect(findings(one({ explanation: "It does not say what a support agent sees." }))).toEqual([]);
+    expect(findings(one({ examples: ["Authors can save a draft.", "Authors can publish a draft later."] }))).toEqual([]);
+  });
+
+  it("wants one entry per question when questions were asked, and a known kind", () => {
+    expect(findings(one(), 1)).toEqual([]);
+    expect(findings(one(), 2)[0]).toContain("1 problems and 2 questions");
+    expect(findings(one({ kind: "unclear" }))).not.toEqual([]);
+    expect(findings("```json\n" + one() + "\n```")).toEqual(["JSON is wrapped in a code fence"]);
   });
 });

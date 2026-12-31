@@ -1,0 +1,16 @@
+# Explains a stop to the person who must act: the words at fault in their own text, what is wrong in plain
+# terms, and better wordings to start from. Runs when a request is kicked back for what it says, and when
+# questions are asked about a brief. It can make a stop clearer and never blocks one: if it fails, the
+# stop is shown with its fixed wording.
+# New in Hephaestus: there is no certification baseline. Any edit to the prompt is a new version:
+# add a file, raise `version`, and run the evals again before switching.
+name: explainer
+version: 1
+category: triage
+defaultTier: haiku
+runtime: messages
+maxTurns: 1
+budgetUsd: 0.05
+timeoutSeconds: 300
+prompt: prompts/explainer.v1.md
+output: explanation

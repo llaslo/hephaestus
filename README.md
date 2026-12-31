@@ -109,7 +109,7 @@ The factory never applies `factory:approved`: a person swaps the label on GitHub
 
 ### Answer questions in the Decision Inbox
 
-Open http://127.0.0.1:3000 and sign in with GitHub. The first page is **Waiting on you**: every question that has stopped work until a person answers, oldest first, each with the brief it belongs to and one button that leads to the answer. The same count is in the navigation, and a brief that is waiting says so in a banner at the top of its page. Everything is in one of three states, worded the same on every page: working, waiting on you, or done. Each question's page says in plain words what happened and what you can do. The ledger of agent calls is at `/ledger`. For each question about a request you can reject the request, continue (when the factory itself stopped, such as a budget limit), or correct it: set the role and features, and keep, edit or clear each story. A story you leave in place is approved as written, by you; a cleared one is written and reviewed again.
+Open http://127.0.0.1:3000 and sign in with GitHub. The first page is **Waiting on you**: every question that has stopped work until a person answers, oldest first, each with the brief it belongs to and one button that leads to the answer. The same count is in the navigation, and a brief that is waiting says so in a banner at the top of its page. Everything is in one of three states, worded the same on every page: working, waiting on you, or done. Each question's page says in plain words what happened and what you can do. The ledger of agent calls is at `/ledger`. When work stops because of what was written (a vague request, a contradiction, a missing detail, or questions about a brief), an agent called the explainer also works out which of your words are at fault, what is wrong in plain terms, and two or three better wordings. Code checks that every quote is in your own text word for word. This is stored with the question and is not shown on the page yet. If the explainer fails, the question is asked anyway with its fixed wording. For each question about a request you can reject the request, continue (when the factory itself stopped, such as a budget limit), or correct it: set the role and features, and keep, edit or clear each story. A story you leave in place is approved as written, by you; a cleared one is written and reviewed again.
 
 Every answer is signed with `HEPH_APPROVAL_KEY` and applied once. The worker checks the signature before acting, and asks again if an answer was changed after it was given or its author has since been taken off the allow-list.
 
@@ -160,7 +160,7 @@ DATABASE_URL=... pnpm test      # also runs the hello-flow integration tests aga
 `pnpm test` is free. Evals call the real API, so they run only when asked, never in CI:
 
 ```bash
-pnpm eval                        # all five agents, about $0.80, nearly all of it for the judge
+pnpm eval                        # every agent's suite, about $2, nearly all of it for the judge
 pnpm eval triage                 # one suite
 pnpm eval triage --tier haiku    # would a cheaper model do?
 pnpm eval triage --filter "^09"  # only matching cases

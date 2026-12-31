@@ -111,6 +111,22 @@ The second run is a repeat, to check the first was not luck. v1 is the first wor
 
 Know this when reading the 100%: the cases are clear ones. The prompt tells the sizer to choose a PRD when a brief could go either way, and no case tests a brief that really is on the line (for example one capability that two kinds of user take part in). In the workflow a person confirms or switches every suggestion, and can pick the path themselves when they submit the brief, so a wrong suggestion costs one click.
 
+## Explainer
+
+The Explainer is new, with no certified baseline. When work stops for a person it points at the words at fault in what they wrote, says what is wrong in plain terms, and offers two or three better wordings. Its 23 cases and expected results were written on 2026-12-31, before the prompt: 19 requests that were kicked back (too vague, contradicting itself, a security risk, a bug report, a decision left open, a story that could not be finished, details missing), and 4 sets of questions asked about a brief. Checks: Contract (the production gate: every quote is in the person's text word for word, two or three distinct examples, none of the factory's own words, one entry per question), Quote (a quote covers the words the case expects), Kind (the expected kind of problem), and Helpful, judged on five questions: the real cause, plain to a product person, the right words quoted, examples that fix it, nothing extra.
+
+| Date | Agent | Prompt | Model | Score | Fully correct | Cost (agent + judge) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-31 | explainer | v1, first wording | claude-haiku-5-5 | 91.4% | 24/46 | $0.037 + $0.548 |
+| 2026-12-31 | explainer | v1 | claude-haiku-5-5 | 99.8% | 44/46 | $0.033 + $0.511 |
+| 2026-12-31 | explainer | v1 | claude-haiku-5-5 | 99.5% | 41/46 | $0.032 + $0.498 |
+
+The first row is not the prompt that shipped, and v1 was changed after seeing it. It failed in two ways. The prompt asked for "one problem for each separate thing that is wrong or missing", and the explainer went looking: for a request with one fault it listed three or four, most of them real gaps but not what had stopped the work. And the gate had a bug: it refused the word "agent" in an explanation of a request about support agents, because the request said "agents". The wording now tells it to report only what stopped the work, and the gate matches a word in any of its forms. The prompt had not been released, so this is still v1; the second and third rows are that final wording, the third a repeat to check the second was not luck.
+
+Know this when reading the 99%: Contract, Quote and Kind were 100% in both runs, and every miss is in Helpful on the same question, whether an example fixes the problem when it is put in place of the quote. Five of 46 runs in the repeat had one weak example among their two or three: one that would not read correctly in place of the quoted words (`04`, `05`), one that dropped a condition the quoted words carried (`07`), or one that was a note more than a wording (`13`). A person chooses an example and edits it before anything is used, so a weak one costs a click. It matters more in the next step of the plan, where a chosen example is put in the request for them.
+
+The judge is 94% of the cost of a run. In production the explainer is one Haiku call per stop, under a tenth of a cent: nine live stops cost $0.007 together.
+
 ## End to end
 
 `pnpm eval:e2e`: the 20 requests in `evals/e2e/dataset.json`, entering at triage, three runs each. Target: 95% reach the expected end, and every run a person must decide stops for one.

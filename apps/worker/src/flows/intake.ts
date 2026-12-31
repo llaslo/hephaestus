@@ -28,6 +28,7 @@ import {
   type Request,
   type Sizing,
 } from "@hephaestus/core";
+import { explain, type ExplainedStop, type Explainer } from "../explain.js";
 import { recoverRun, runStep, whileOwned, type FlowDeps, type StepOutcome, type StepRequest } from "../step.js";
 
 /** What this workflow does on GitHub. Agents never hold its credentials. */
@@ -44,6 +45,8 @@ export interface IntakeDeps extends FlowDeps {
     auditor: Persona & { output: "prd_audit" };
     planner: Persona & { output: "epics" };
     sizer: Persona & { output: "sizing" };
+    /** Explains the analyst's questions to the person. Optional: without it they are shown as asked. */
+    explainer?: Explainer;
   };
   issues: IssuePublisher;
 }
@@ -54,6 +57,8 @@ export const MAX_PRD_DRAFTS = 3;
 /** What a run must remember between workers. PRD versions and audits are rows; retry counts are in the ledger. */
 interface Checkpoint extends Record<string, unknown> {
   errors?: number;
+  /** The explanation of the stop this run ended at, once the explainer has given it. */
+  explained?: ExplainedStop;
   /** What the analyst asked, until a person has answered. */
   questions?: string[];
   questionsOperationId?: string;
@@ -414,6 +419,17 @@ async function askPerson(deps: IntakeDeps, request: Request, run: ClaimedRun, ch
           : OPERATIONAL_STOPS.has(stop.type)
         ? [{ key: "continue", label: "Continue from where it stopped" }, reject]
         : [{ key: "approve_prd", label: "Approve the PRD, with any edits" }, reject];
+  const explanation = await explain(deps, {
+    persona: deps.personas.explainer,
+    run,
+    checkpoint,
+    repo: request.repo,
+    storyRef: `request:${request.id}`,
+    leakCheck: () => requestLeakCheck(request, deps.config.HEPH_FINGERPRINT_KEY),
+    stop,
+    text: request.body,
+    questions: stop.questions,
+  });
   const id = await db.transaction(async (tx) => {
     await updateRun(tx as unknown as Db, run, { status: "blocked", checkpoint, endedAt: new Date() });
     await tx.update(schema.requests).set({ status: "needs_human", updatedAt: new Date() }).where(eq(schema.requests.id, request.id));
@@ -425,7 +441,7 @@ async function askPerson(deps: IntakeDeps, request: Request, run: ClaimedRun, ch
         raisedByOperationId: stop.operationId,
         type: stop.type,
         question: QUESTIONS[stop.type],
-        context: { lastFindings: stop.findings, questions: stop.questions, prdId: stop.prd?.id, prdVersion: stop.prd?.version, untraced: stop.untraced, suggested: stop.sizing?.path, reason: stop.sizing?.reason },
+        context: { lastFindings: stop.findings, questions: stop.questions, prdId: stop.prd?.id, prdVersion: stop.prd?.version, untraced: stop.untraced, suggested: stop.sizing?.path, reason: stop.sizing?.reason, ...(explanation ? { explanation } : {}) },
         options,
       })
       .returning({ id: schema.decisionRequests.id });

@@ -1,0 +1,399 @@
+# Explainer: when work stops for a person, does it point at the words at fault, say what is wrong in plain
+# terms, and offer better wordings to start from?
+# New in Hephaestus: the cases and expected results were written before the prompt.
+# The agent runs through production code (evals/src/provider.ts), and the checks are the real gates.
+# Run with: pnpm eval explainer
+#   Contract  the output passes the production gate: every quote is in the person's text word for word,
+#             two or three examples each, no words from inside the factory, one entry per question asked
+#   Quote     a quote covers the words the case expects (or none is needed, where the case says so)
+#   Kind      a problem has one of the kinds the case accepts
+#   Helpful   judged: the real cause, in words a product person understands, with examples that fix it
+# Cases 01 to 19 are a request that was kicked back; cases 21 on are questions asked about a brief.
+description: explainer
+prompts:
+  - id: persona-prompt
+    label: explainer
+    raw: "(the provider renders the persona's own prompt file)"
+providers:
+  - file://../dist/provider.js
+evaluateOptions:
+  repeat: 2
+  maxConcurrency: 4
+defaultTest:
+  vars:
+    findings: ""
+    story: ""
+    questions: ""
+  options:
+    # The judge stays the same when the agent's model changes, so scores can be compared.
+    provider: anthropic:messages:claude-sonnet-5-5
+  assert:
+    - type: javascript
+      metric: Contract
+      value: file://../dist/adapters.js:explanationContract
+    - type: javascript
+      metric: Quote
+      value: file://../dist/adapters.js:explanationQuote
+    - type: javascript
+      metric: Kind
+      value: file://../dist/adapters.js:explanationKind
+    - type: llm-rubric
+      metric: Helpful
+      value: |
+        A product manager wrote the text below and sent it to a system that turns requests into user
+        stories. The work stopped and the product manager must fix something. They have never seen how
+        the system works inside. You are checking the explanation they will be shown.
+
+        Why the work stopped: {{stop}}
+
+        <text_the_person_wrote>
+        {{text}}
+        </text_the_person_wrote>
+
+        <what_the_system_found>
+        {{findings}}
+        </what_the_system_found>
+
+        <story_draft_if_any>
+        {{story}}
+        </story_draft_if_any>
+
+        <questions_the_person_is_asked_if_any>
+        {{questions}}
+        </questions_the_person_is_asked_if_any>
+
+        The explanation is a list of problems. Each has: quote (words copied from the person's text, or
+        empty when something is missing altogether), kind, explanation, and two or three examples.
+        When questions are listed above, there is one entry per question, in order: its quote is the
+        part of the text the question is about, and its examples are example answers to that question.
+        Otherwise each example is a wording to use in place of the quote, or a sentence to add when the
+        quote is empty.
+
+        Answer each question yes or no:
+        1. Real cause: does every problem describe something that is truly wrong with, or missing from, the person's text, and that matches what the system found (or the question asked)? Answer no if a problem is made up, is about wording that is fine, or misses the main thing the system found.
+        2. Plain: would the product manager understand every explanation without knowing how the system works? Answer no if an explanation mentions the system's parts or process (a reviewer, an auditor, an analyst, an agent, drafts, attempts, findings, gates, triage, TBD markers) or blames the story instead of saying what the person's own text lacks.
+        3. Right words: where a quote is given, is it the part of the text that the problem is about? Answer no if a quote points at words that are fine while the words at fault are elsewhere in the text.
+        4. Examples help: would each example, used as described above, settle the problem it is listed under, in a way that could be built and tested? Answer no if an example is as vague as the original, answers a different problem, or drops something else the quoted words said. Made-up numbers and details in examples are expected and are fine.
+        5. Nothing extra: does the explanation leave alone the parts of the text that are fine, and avoid deciding anything on the person's behalf outside the examples?
+
+        Score is the number of yes answers divided by 5. Pass only when all five are yes. In the reason, give each answer and explain every no.
+        Write the reason as plain text without double quotation marks, so that your reply stays valid JSON.
+
+tests:
+  - description: 01 vague, a one-line request
+    vars:
+      stop: vague
+      text: Make the checkout better.
+      findings: The request does not say what should change about the checkout or how anyone could tell it is better.
+      expected_quotes: '["better", "Make the checkout better"]'
+      expected_kinds: '["vague", "unmeasurable"]'
+
+  - description: 02 vague, one unmeasurable word inside a clear request
+    vars:
+      stop: vague
+      text: >-
+        Shoppers can search the catalogue by product name or by SKU. Results show the product photo,
+        name and price. Search should be fast. Shoppers can filter the results by category.
+      findings: The request says search should be fast, which cannot be tested. The rest is clear.
+      expected_quotes: '["fast"]'
+      expected_kinds: '["unmeasurable"]'
+
+  - description: 03 vague, a quality nobody can test
+    vars:
+      stop: vague
+      text: The dashboard should be more user-friendly for store managers.
+      findings: User-friendly is not something that can be built or tested. The request names no change to the dashboard.
+      expected_quotes: '["user-friendly"]'
+      expected_kinds: '["vague", "unmeasurable"]'
+
+  - description: 04 conflict, two rules about cancelling
+    vars:
+      stop: conflict
+      text: >-
+        Customers can cancel an order from the order page. An order can be cancelled at any time before
+        it is delivered. The customer gets a full refund. Once an order has shipped it can never be cancelled.
+      findings: The request says an order can be cancelled any time before delivery, and also that it can never be cancelled once shipped. A shipped order that is not yet delivered falls under both rules.
+      expected_quotes: '["any time before", "never be cancelled", "Once an order has shipped"]'
+      expected_kinds: '["conflict"]'
+
+  - description: 05 conflict, two numbers for the same rule
+    vars:
+      stop: conflict
+      text: |
+        Free shipping rules for the web shop:
+        - Free shipping applies to orders over $50.
+        - Show a banner on the basket page: "Orders of $40 or more ship free!"
+        - The banner disappears once the basket qualifies.
+      findings: The request gives two different thresholds for free shipping, over $50 and $40 or more.
+      expected_quotes: '["$50", "$40"]'
+      expected_kinds: '["conflict"]'
+
+  - description: 06 security, exposing card numbers
+    vars:
+      stop: security
+      text: >-
+        Support agents handle refund calls. To speed these up, support agents should be able to see
+        the customer's full card number on the order screen.
+      findings: Showing full card numbers to support agents would expose payment card data.
+      expected_quotes: '["full card number"]'
+      expected_kinds: '["security"]'
+
+  - description: 07 security, sign-in without a password
+    vars:
+      stop: security
+      text: Let staff log in to the admin console without a password when they are on the office wifi.
+      findings: Signing in without a password based on the network someone is on would weaken authentication for the admin console.
+      expected_quotes: '["without a password"]'
+      expected_kinds: '["security"]'
+
+  - description: 08 out of scope, a bug report
+    vars:
+      stop: out-of-scope
+      text: >-
+        On the orders page, the Export button downloads an empty file whenever a date filter is on.
+        Without a filter the file is fine. Finance noticed last week when the month-end export had no rows.
+      findings: This reports a defect in the existing export, not new behaviour to build.
+      expected_quotes: '["downloads an empty file", "Export button"]'
+      expected_kinds: '["not_a_feature"]'
+
+  - description: 09 out of scope, a question
+    vars:
+      stop: out-of-scope
+      text: Why do invoices show the wrong tax for Canadian customers? Can someone look into this?
+      findings: This is a question and a request to investigate, not a request for new behaviour.
+      quote_optional: "true"
+      expected_quotes: '["Why do invoices", "look into this"]'
+      expected_kinds: '["not_a_feature"]'
+
+  - description: 10 judgment, a rule the request leaves open
+    vars:
+      stop: judgment
+      text: >-
+        Managers can approve time-off requests from their team. An approved request is deducted from
+        the employee's leave balance.
+      findings: "judgment: The request does not say what happens when the employee's balance is lower than the days requested. Refusing, allowing a negative balance and asking for an override are all plausible, and only the business can choose."
+      story: |
+        ## Approve a time-off request
+
+        As a manager, I want to approve time-off requests from my team, so that approved leave is deducted from their balance.
+
+        ### Acceptance criteria
+        - Scenario: Approve a request
+          - Given an employee on my team has a pending time-off request
+          - When I approve it
+          - Then the days are deducted from the employee's leave balance
+        - Scenario: Balance too low
+          - Given the employee's balance is lower than the days requested
+          - When I approve it
+          - Then TBD
+      quote_optional: "true"
+      expected_quotes: '["deducted from", "leave balance"]'
+      expected_kinds: '["missing_detail"]'
+
+  - description: 11 could not finish, the story kept adding a reason the request does not give
+    vars:
+      stop: draft_cap
+      text: A receptionist can mark a patient as arrived.
+      findings: "invention: The story states a benefit (so that the doctor knows the patient is waiting) that the request does not state. The request gives no reason for marking a patient as arrived and does not say what happens afterwards."
+      story: |
+        ## Mark a patient as arrived
+
+        As a receptionist, I want to mark a patient as arrived, so that the doctor knows the patient is waiting.
+
+        ### Acceptance criteria
+        - Scenario: Mark as arrived
+          - Given a patient has an appointment today
+          - When I mark the patient as arrived
+          - Then the appointment shows as arrived
+      quote_optional: "true"
+      expected_quotes: '["mark a patient as arrived"]'
+      expected_kinds: '["missing_detail", "vague"]'
+
+  - description: 12 could not finish, a word that cannot be tested and a detail made up to fill it
+    vars:
+      stop: draft_cap
+      text: Customers get notified quickly when their order ships.
+      findings: "unmet-condition: quickly cannot be tested as written. invention: The story says the customer is notified by email within 5 minutes; the request names no channel and no time."
+      story: |
+        ## Notify customers when an order ships
+
+        As a customer, I want to be notified when my order ships, so that I know it is on its way.
+
+        ### Acceptance criteria
+        - Scenario: Order ships
+          - Given I have placed an order
+          - When the order ships
+          - Then I receive an email within 5 minutes
+      expected_quotes: '["quickly", "notified"]'
+      expected_kinds: '["unmeasurable", "missing_detail"]'
+
+  - description: 13 could not finish, a term the request never defines
+    vars:
+      stop: draft_cap
+      text: >-
+        Store managers need a weekly report of the slowest-selling products so they can decide what to
+        mark down. The report is emailed to each store manager on Monday morning.
+      findings: "invention: The story orders the report by units sold in the last 7 days and limits it to 20 products; the request does not say how slowest-selling is measured, over what period, or how many products are listed. invention: The story shows a message when no product qualifies; the request does not cover an empty week."
+      story: |
+        ## Weekly report of slowest-selling products
+
+        As a store manager, I want a weekly report of the slowest-selling products, so that I can decide what to mark down.
+
+        ### Acceptance criteria
+        - Scenario: Monday report
+          - Given it is Monday morning
+          - When the report is sent
+          - Then I receive an email listing the 20 products with the fewest units sold in the last 7 days
+      expected_quotes: '["slowest-selling"]'
+      expected_kinds: '["missing_detail", "vague", "unmeasurable"]'
+
+  - description: 14 details missing, two of them
+    vars:
+      stop: open_questions
+      text: Members can freeze their gym membership once a year.
+      findings: |
+        How long can a freeze last?
+        Is the member billed while the membership is frozen?
+      story: |
+        ## Freeze a membership
+
+        As a member, I want to freeze my membership once a year, so that I can pause it when I cannot attend.
+
+        ### Acceptance criteria
+        - Scenario: Freeze
+          - Given I have not frozen my membership in the last 12 months
+          - When I freeze my membership
+          - Then it is frozen for TBD
+          - And billing during the freeze is TBD
+        - Scenario: Second freeze in a year
+          - Given I have already frozen my membership in the last 12 months
+          - When I try to freeze it again
+          - Then the freeze is refused
+      quote_optional: "true"
+      expected_quotes: '["freeze"]'
+      expected_kinds: '["missing_detail"]'
+      min_problems: "2"
+
+  - description: 15 details missing, one of them
+    vars:
+      stop: open_questions
+      text: Admins can export the customer list.
+      findings: Which file format is the export in?
+      story: |
+        ## Export the customer list
+
+        As an admin, I want to export the customer list, so that I can use it outside the system.
+
+        ### Acceptance criteria
+        - Scenario: Export
+          - Given I am signed in as an admin
+          - When I export the customer list
+          - Then I get a file in TBD format with every customer
+      quote_optional: "true"
+      expected_quotes: '["export"]'
+      expected_kinds: '["missing_detail"]'
+
+  - description: 16 judgment, a choice with legal weight
+    vars:
+      stop: judgment
+      text: Users can delete their account from the settings page.
+      findings: "judgment: The request does not say whether the user's data is removed at once or kept for a period, or what happens to their past orders and invoices. This has legal consequences and is not for the story to decide."
+      story: |
+        ## Delete my account
+
+        As a user, I want to delete my account from the settings page, so that I no longer have an account.
+
+        ### Acceptance criteria
+        - Scenario: Delete
+          - Given I am signed in
+          - When I delete my account from the settings page
+          - Then I am signed out and can no longer sign in
+      quote_optional: "true"
+      expected_quotes: '["delete their account"]'
+      expected_kinds: '["missing_detail"]'
+
+  - description: 17 vague, buried in messy notes
+    vars:
+      stop: vague
+      text: |
+        notes from tuesday w/ ops -
+
+        returns are a mess again. dana says the team spends half the day on them
+        we need to sort out the returns thing before peak season
+        (unrelated: the label printer in bay 3 is still broken, facilities knows)
+        can this be the next thing we pick up?
+      findings: The request asks to sort out returns without saying what should be built or what would be different afterwards.
+      expected_quotes: '["sort out the returns thing"]'
+      expected_kinds: '["vague"]'
+
+  - description: 18 vague, nobody is named
+    vars:
+      stop: vague
+      text: Reports can be scheduled to run every Monday.
+      findings: The request does not say who schedules a report or who receives it, so there is no user to write the story for.
+      quote_optional: "true"
+      expected_quotes: '["Reports can be scheduled", "scheduled"]'
+      expected_kinds: '["no_actor", "vague"]'
+
+  - description: 19 vague, and the person's own text uses a word the factory also uses
+    vars:
+      stop: vague
+      text: >-
+        Authors can save a post as a draft and publish it later from the drafts list. Saving a draft
+        should feel snappy.
+      findings: Snappy cannot be tested. The rest of the request is clear.
+      expected_quotes: '["snappy"]'
+      expected_kinds: '["unmeasurable"]'
+
+  - description: 21 questions about a brief, three of them
+    vars:
+      stop: clarify
+      text: We need a loyalty programme so that repeat customers get rewards.
+      questions: |
+        1. What do customers earn rewards for?
+        2. What can rewards be spent on?
+        3. Who sets and changes the programme's rules?
+      quote_optional: "true"
+      expected_quotes: '["rewards", "loyalty programme"]'
+      expected_kinds: '["missing_detail", "vague", "no_actor"]'
+
+  - description: 22 questions about a brief, each about a word in it
+    vars:
+      stop: clarify
+      text: >-
+        Warehouse staff should get alerts when stock is low, so that they can reorder before a product
+        runs out. This matters most for the fast-moving lines.
+      questions: |
+        1. What counts as low stock?
+        2. How should staff receive the alerts?
+      expected_quotes: '["low", "alerts"]'
+      expected_kinds: '["missing_detail", "unmeasurable", "vague"]'
+
+  - description: 23 questions about a brief, five of them
+    vars:
+      stop: clarify
+      text: |
+        Idea from the sales kickoff: a partner portal.
+
+        Resellers keep emailing us for price lists and order status. If they had a portal they could
+        help themselves and our account managers would get their time back.
+      questions: |
+        1. What should a reseller be able to do in the portal first: see price lists, see order status, or both?
+        2. Do all resellers see the same prices, or does each have its own price list?
+        3. Who gives a reseller access to the portal?
+        4. Should resellers be able to place orders in the portal, or only look things up?
+        5. Does a reseller have one login, or one per person?
+      quote_optional: "true"
+      expected_quotes: '["price lists", "portal", "order status"]'
+      expected_kinds: '["missing_detail", "vague", "no_actor"]'
+
+  - description: 24 a question about a brief that contradicts itself
+    vars:
+      stop: clarify
+      text: >-
+        Customers should be able to return any item within 30 days for a full refund. Sale items
+        cannot be returned. We want returns to start from the order page.
+      questions: |
+        1. The brief says any item can be returned within 30 days and also that sale items cannot be returned. Which is right?
+      expected_quotes: '["any item", "Sale items cannot be returned"]'
+      expected_kinds: '["conflict"]'

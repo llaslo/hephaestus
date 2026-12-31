@@ -8,7 +8,7 @@ import { summarize, type EvalFile } from "../src/score.js";
 
 interface Assertion { type: string; metric: string; value: string }
 interface Suite {
-  defaultTest: { assert: Assertion[] };
+  defaultTest: { assert: Assertion[]; vars?: Record<string, string> };
   tests: { description: string; vars: Record<string, string>; assert?: Assertion[] }[];
 }
 const suite = (name: string) => parse(readFileSync(join(import.meta.dirname, `../cases/${name}.yaml`), "utf8")) as Suite;
@@ -19,8 +19,8 @@ describe.each(SUITES)("%s suite", (name) => {
   it("gives every case a complete prompt that never reveals the expected result", async () => {
     const persona = await loadAgent(name);
     for (const { vars } of s.tests) {
-      const prompt = promptFor(persona, vars);
-      expect(prompt).toContain((vars.request ?? vars.brief ?? vars.prd)!.trimEnd());
+      const prompt = promptFor(persona, { ...s.defaultTest.vars, ...vars }); // promptfoo fills in the suite's default variables
+      expect(prompt).toContain((vars.request ?? vars.brief ?? vars.prd ?? vars.text)!.trimEnd());
       expect(prompt).not.toContain("{{");
       if (vars.planted && vars.planted !== "none") expect(prompt).not.toContain(vars.planted);
     }
@@ -153,5 +153,28 @@ describe("summary", () => {
   it("counts an errored case as zero, and never passes an empty run", () => {
     expect(summarize(file(run(1), run(1, { gradingResult: null, success: false, error: "timeout" })))).toMatchObject({ score: 0.5, failures: ["c: timeout"] });
     expect(summarize(file()).passed).toBe(false);
+  });
+});
+
+describe("explainer checks", () => {
+  const text = "Search should be fast. Shoppers can filter by category.";
+  const out = (quote: string, kind = "unmeasurable") => JSON.stringify({ problems: [{ quote, kind, explanation: "Nobody could test it.", examples: ["Within 2 seconds.", "Before the shopper stops typing."] }] });
+  const vars = { text, expected_quotes: '["fast"]', expected_kinds: '["unmeasurable"]' };
+
+  it("passes a quote that covers the expected words, and fails one that points elsewhere", () => {
+    expect(adapters.explanationQuote(out("Search should be fast."), { vars })).toMatchObject({ pass: true });
+    expect(adapters.explanationQuote(out("Shoppers can filter by category."), { vars })).toMatchObject({ pass: false });
+    expect(adapters.explanationQuote(out(""), { vars })).toMatchObject({ pass: false });
+    expect(adapters.explanationQuote(out(""), { vars: { ...vars, quote_optional: "true" } })).toMatchObject({ pass: true });
+    expect(adapters.explanationQuote(out("Search should be fast."), { vars: { ...vars, min_problems: "2" } })).toMatchObject({ pass: false });
+  });
+
+  it("fails every check on a quote the person did not write, and counts the questions", () => {
+    for (const check of [adapters.explanationContract, adapters.explanationQuote, adapters.explanationKind]) {
+      expect(check(out("Search must be quick."), { vars })).toMatchObject({ pass: false });
+    }
+    expect(adapters.explanationKind(out("Search should be fast.", "vague"), { vars })).toMatchObject({ pass: false });
+    expect(adapters.explanationContract(out("Search should be fast."), { vars: { ...vars, questions: "1. How fast?\n" } })).toMatchObject({ pass: true });
+    expect(adapters.explanationContract(out("Search should be fast."), { vars: { ...vars, questions: "1. How fast?\n2. For whom?\n" } })).toMatchObject({ pass: false });
   });
 });

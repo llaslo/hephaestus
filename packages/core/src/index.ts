@@ -14,6 +14,7 @@ export * from "./gates/secrets.js";
 export * from "./gates/story.js";
 export * from "./gates/prd.js";
 export * from "./gates/epics.js";
+export * from "./gates/explanation.js";
 export * from "./ledger.js";
 export * from "./runs.js";
 export * from "./requests.js";
