@@ -11,6 +11,8 @@ import {
   OPERATIONAL_STOPS,
   pauseRun,
   prdHash,
+  publishConfirmed,
+  publishPlan,
   prdJson,
   renderAnswers,
   requestLeakCheck,
@@ -25,6 +27,7 @@ import {
   type Db,
   type Persona,
   type PrdVersion,
+  type PublishPlan,
   type Request,
   type Sizing,
 } from "@hephaestus/core";
@@ -79,7 +82,7 @@ const QUESTIONS = {
   runtime_failure: "The AI service kept failing, so this work paused. Nothing is wrong with your brief. Should it try again?",
   budget: "The next step could go over the spending limit for one piece of work. Should it continue with a fresh limit?",
   internal_error: "Hephaestus itself kept failing on this. Nothing is wrong with your brief. Should it try again?",
-  untraced: "Some requirements ended up with no story. Should the other stories be published without them?",
+  publish: "The stories are written. Do you want to publish them as proposed issues?",
   no_stories: "No requirement ended up with a story, so there is nothing to publish. Should the brief be rejected?",
 } as const;
 
@@ -89,10 +92,12 @@ interface Stop {
   operationId: string | null;
   questions?: string[];
   prd?: PrdVersion;
-  /** The requirements without a story that a person is asked to publish without. */
+  /** The requirements without a story, which publishing leaves out. */
   untraced?: string[];
   /** The path an agent suggests, with its reason, for a person to confirm or switch. */
   sizing?: Sizing;
+  /** What publishing will create, for a person to confirm. */
+  plan?: PublishPlan;
 }
 
 /** A stop or a wait ends the run from any depth. */
@@ -186,7 +191,7 @@ async function intake(deps: IntakeDeps, request: Request, run: ClaimedRun, check
       const [planned] = await db.select({ id: schema.epics.id }).from(schema.epics).where(eq(schema.epics.requestId, request.id)).limit(1);
       if (!planned) await planEpics(deps, request, run, common, prd ?? null);
       const [started] = await db.select({ id: schema.requests.id }).from(schema.requests).where(eq(schema.requests.parentRequestId, request.id)).limit(1);
-      if (started) return publish(deps, request, run, checkpoint, prd ?? null);
+      if (started) return publish(deps, request, run, prd ?? null);
       // Each requirement, or the brief itself when it has no PRD, goes to the story workflow as a request
       // of its own. This run is done: the brief is opened again when they have all finished.
       await db.transaction(async (tx) => {
@@ -309,7 +314,7 @@ async function planEpics(
  * to its epic as a sub-issue, however often this runs: an issue is found again by its marker, attaching
  * twice changes nothing, and a story is recorded as published only once it is attached.
  */
-async function publish(deps: IntakeDeps, request: Request, run: ClaimedRun, checkpoint: Checkpoint, prd: PrdVersion | null): Promise<void> {
+async function publish(deps: IntakeDeps, request: Request, run: ClaimedRun, prd: PrdVersion | null): Promise<void> {
   const { db, config, log } = deps;
   const epics = await briefEpics(db, request.id);
   const items: BriefItem[] = prd ? await briefStories(db, request.id) : epics.flatMap((e) => e.items);
@@ -327,13 +332,17 @@ async function publish(deps: IntakeDeps, request: Request, run: ClaimedRun, chec
   }
   const trace = traceGate(items.flatMap((i) => (i.requirement ? [{ ref: i.requirement.ref, stories: i.stories.length, why: i.request?.status === "rejected" ? "a person rejected it" : undefined }] : [])));
   const untraced = items.flatMap((i) => (i.requirement && !i.stories.length ? [i.requirement.ref] : []));
-  if (!trace.passed && !(await waived(db, checkpoint, untraced))) {
-    const type = untraced.length === items.length ? "no_stories" : "untraced";
-    throw new Halt({ kind: "stopped", stop: { type, findings: trace.findings, untraced, operationId: null } });
-  }
-
   const repo = request.repo ?? (config.HEPH_REPOS.length === 1 ? config.HEPH_REPOS[0]! : undefined);
   if (!repo || !config.HEPH_REPOS.includes(repo)) throw new Error(`brief ${request.id} names no repository in HEPH_REPOS to publish to`);
+  // Nothing is sent until a person has seen exactly what will be created, and where, and said yes to that.
+  // Their answer is looked up, not remembered by the run: publishing that fails halfway carries on without asking again.
+  const plan = publishPlan(epics, repo, untraced);
+  const confirmed = await publishConfirmed(db, request.id, plan.key);
+  // G2: with no story at all there is nothing to publish. With some, the plan lists the requirements it leaves
+  // out, so confirming it is also the decision to publish without them: one question, not two.
+  if (!trace.passed && untraced.length === items.length) throw new Halt({ kind: "stopped", stop: { type: "no_stories", findings: trace.findings, untraced, operationId: null } });
+  if (!confirmed) throw new Halt({ kind: "stopped", stop: { type: "publish", findings: trace.findings, untraced, plan, operationId: null } });
+
   const proposed = config.HEPH_PROPOSED_LABEL;
   const prdTitle = prd?.content.title;
   /** Mirror a proposed issue, and return its row's id. */
@@ -382,14 +391,6 @@ async function publish(deps: IntakeDeps, request: Request, run: ClaimedRun, chec
   log("brief published", { storyRef: `request:${request.id}`, repo, issues: published, withoutRequirements: untraced });
 }
 
-/** True when this run began from a person's signed answer to publish without exactly these requirements. */
-async function waived(db: Db, checkpoint: Checkpoint, untraced: string[]): Promise<boolean> {
-  if (!checkpoint.decisionId) return false;
-  const [answer] = await db.select().from(schema.decisionRequests).where(eq(schema.decisionRequests.id, checkpoint.decisionId));
-  const asked = (answer?.context as { untraced?: string[] } | undefined)?.untraced ?? [];
-  return answer?.type === "untraced" && answer.decision === "continue" && asked.length === untraced.length && untraced.every((r) => asked.includes(r));
-}
-
 /** What the analyst is told to fix: its previous PRD, when there is one, and everything found wrong with it. */
 function findingsFor(prd: PrdVersion | undefined, findings: string[]): string {
   if (!findings.length) return "";
@@ -412,8 +413,8 @@ async function askPerson(deps: IntakeDeps, request: Request, run: ClaimedRun, ch
       ? [{ key: "choose_path", label: "Choose the path" }, reject]
       : stop.type === "clarify"
       ? [{ key: "answer", label: "Answer the questions" }, reject]
-      : stop.type === "untraced"
-        ? [{ key: "continue", label: "Publish the other stories without them" }, reject]
+        : stop.type === "publish"
+          ? [{ key: "continue", label: stop.untraced?.length ? "Publish the other stories without them" : "Publish them" }, reject]
         : stop.type === "no_stories"
           ? [reject]
           : OPERATIONAL_STOPS.has(stop.type)
@@ -441,7 +442,7 @@ async function askPerson(deps: IntakeDeps, request: Request, run: ClaimedRun, ch
         raisedByOperationId: stop.operationId,
         type: stop.type,
         question: QUESTIONS[stop.type],
-        context: { lastFindings: stop.findings, questions: stop.questions, prdId: stop.prd?.id, prdVersion: stop.prd?.version, untraced: stop.untraced, suggested: stop.sizing?.path, reason: stop.sizing?.reason, ...(explanation ? { explanation } : {}) },
+        context: { lastFindings: stop.findings, questions: stop.questions, prdId: stop.prd?.id, prdVersion: stop.prd?.version, untraced: stop.untraced, suggested: stop.sizing?.path, reason: stop.sizing?.reason, plan: stop.plan, ...(explanation ? { explanation } : {}) },
         options,
       })
       .returning({ id: schema.decisionRequests.id });

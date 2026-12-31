@@ -56,6 +56,8 @@ it("shows how far a brief has come, and where it waits for a person", () => {
   expect(notes({ status: "open", prd: approved, epics: 2, requirements: all })[4]).toBe("2 epics · 2 of 2 requirements");
   expect(states({ status: "published", prd: approved, epics: 2, requirements: all })).toEqual(["done", "done", "done", "done", "done", "done"]);
   expect(states({ status: "needs_human", ask: "untraced", prd: approved, epics: 1, requirements: reqs("stories_ready", "rejected") })).toEqual(["done", "done", "done", "done", "done", "waiting"]);
+  // Stories written, and nothing is published until the person confirms.
+  expect(states({ status: "needs_human", ask: "publish", prd: approved, epics: 1, requirements: all })).toEqual(["done", "done", "done", "done", "done", "waiting"]);
 });
 
 it("marks the step a brief was rejected at, and a question of another kind where the brief stands", () => {
@@ -74,6 +76,7 @@ it("a brief without a PRD has four steps, and waits where its one request waits"
   // Triage found the brief too vague: the question is about its request, and the brief waits with it.
   expect(epic({ status: "writing", ...one("needs_human", true) })[1]).toEqual(["Stories written", "waiting", "Waiting on you"]);
   expect(epic({ status: "open", ...one("stories_ready"), stories: 2 })).toEqual([sent, ["Stories written", "done", "2 stories"], ["Published", "current", "Publishing the stories"]]);
+  expect(epic({ status: "needs_human", ask: "publish", ...one("stories_ready"), stories: 1 })[2]).toEqual(["Published", "waiting", "Waiting on you"]);
   expect(epic({ status: "published", ...one("stories_ready"), stories: 1 })).toEqual([sent, ["Stories written", "done", "1 story"], ["Published", "done", "As proposed issues"]]);
   // A person rejected the request, which rejects the brief.
   expect(epic({ status: "rejected", ...one("rejected") })).toEqual([sent, ["Stories written", "rejected", "Rejected"], ["Published", "upcoming", ""]]);
@@ -122,7 +125,7 @@ it("puts everything in one of three states, and waiting on you wins over working
 });
 
 it("explains every kind of stop without the factory's own words", () => {
-  const types = ["path", "clarify", "prd_approval", "prd_draft_cap", "untraced", "no_stories", "vague", "conflict", "security", "out-of-scope", "judgment", "open_questions", "draft_cap", "escalation_cap", "runtime_failure", "budget", "internal_error"];
+  const types = ["path", "clarify", "prd_approval", "prd_draft_cap", "prd_change", "untraced", "publish", "no_stories", "vague", "conflict", "security", "out-of-scope", "judgment", "open_questions", "draft_cap", "escalation_cap", "runtime_failure", "budget", "internal_error"];
   const banned = /\b(reviewer|auditor|analyst|triage|persona|gate|runtime|draft cap|escalat\w*|operation|checkpoint)\b/i;
   for (const type of types) {
     const g = guide(type);

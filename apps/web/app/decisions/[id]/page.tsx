@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { decisionView, PrdSchema } from "@hephaestus/core";
+import { decisionView, PrdSchema, type PublishPlan } from "@hephaestus/core";
 import { db } from "../../../lib/db";
 import { requireUser } from "../../../lib/session";
 import { Icon } from "../../ui/icons";
@@ -12,6 +12,7 @@ import { guide } from "../guide";
 import { label } from "../labels";
 import { PrdForm } from "./prd-form";
 import { PathForm } from "./path-form";
+import { PublishForm } from "./publish-form";
 import { RewordForm } from "./reword-form";
 import { isPath } from "../../briefs/paths";
 
@@ -28,6 +29,7 @@ export default async function DecisionPage({ params }: { params: Promise<{ id: s
   const can = (action: string) => ask.options.some((o) => o.key === action);
   const g = guide(ask.type);
   const suggestion = ask.context as { suggested?: string; reason?: string };
+  const plan = ask.type === "publish" ? (ask.context as { plan?: PublishPlan }).plan : undefined;
   const foundTitle = prd && !prd.approvedAt ? "What the check found in the PRD" : "What was found";
   // The person's text is shown marked in the main column when the question explains itself in their own words.
   const explained = ask.status === "open" && explanation !== null && (can("reword") || can("answer"));
@@ -63,7 +65,7 @@ export default async function DecisionPage({ params }: { params: Promise<{ id: s
           )}
           {ask.status !== "open" ? (
             <Callout kind={ask.status === "withdrawn" ? undefined : "success"} icon={ask.status === "withdrawn" ? "ban" : undefined}>
-              Answered: {label(ask.decision ?? ask.status)}{ask.decidedBy ? ` by ${ask.decidedBy}` : ""}{ask.decidedAt ? ` on ${when(ask.decidedAt)} UTC` : ""}.
+              Answered: {plan && ask.decision === "continue" ? "publishing confirmed" : label(ask.decision ?? ask.status)}{ask.decidedBy ? ` by ${ask.decidedBy}` : ""}{ask.decidedAt ? ` on ${when(ask.decidedAt)} UTC` : ""}.
             </Callout>
           ) : can("choose_path") ? (
             <PathForm decisionId={ask.id} briefId={request.id} suggested={isPath(suggestion.suggested) ? suggestion.suggested : null} reason={suggestion.reason ?? ""} />
@@ -72,6 +74,8 @@ export default async function DecisionPage({ params }: { params: Promise<{ id: s
           ) : can("approve_prd") && prd ? (
             // In the order people read it: the database returns a stored PRD with its sections reordered.
             <PrdForm decisionId={ask.id} briefId={request.id} prd={PrdSchema.parse(prd.content)} change={change} />
+          ) : plan && can("continue") ? (
+            <PublishForm decisionId={ask.id} briefId={request.id} plan={plan} />
           ) : can("reword") && explanation ? (
             <RewordForm decisionId={ask.id} briefId={briefId ?? undefined} subject={subject} explained={explanation} requirementRef={requirement?.ref}>
               {form}

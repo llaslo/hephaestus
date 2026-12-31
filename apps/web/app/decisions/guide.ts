@@ -47,6 +47,12 @@ const GUIDES: Record<string, Guide> = {
     todo: "Publish the stories that exist without them, or reject the brief.",
     action: "Decide whether to publish",
   },
+  publish: {
+    label: "Ready to publish",
+    happened: "The stories are written and checked. Nothing has been sent anywhere yet.",
+    todo: "Look at what will be created and where, and at anything that is left out. Publish it, or reject the brief if it should not go out.",
+    action: "Review and publish",
+  },
   no_stories: {
     label: "Nothing to publish",
     happened: "None of the requirements ended up with a story, so there is nothing to publish.",

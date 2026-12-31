@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  advanceBriefs, allowList, briefEpics, briefStories, briefView, createDb, decide, decisionView, epicMarker, eq, finishedStories, finishedStory, schema, signIn, storyMarker, submitRequest,
+  advanceBriefs, allowList, and, briefEpics, briefStories, briefView, createDb, decide, decisionView, epicMarker, eq, finishedStories, finishedStory, schema, signIn, storyMarker, submitRequest,
   type AgentTask, type Config, type DecisionPayload, type Prd,
 } from "@hephaestus/core";
 import { loadTestPersonas } from "./personas.js";
@@ -150,10 +150,18 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
         await runRefine(refine, (await children())[index]!.id);
         expect(replies).toEqual([]);
       },
-      /** What the worker does on each poll: move approved briefs along, then run this one if it was reopened. */
-      poll: async () => {
+      /**
+       * What the worker does on each poll: move approved briefs along, then run this one if it was reopened.
+       * A person confirms the publish when asked, unless `confirm` is false.
+       */
+      poll: async (confirm = true) => {
         const reopened = (await advanceBriefs(db)).includes(id);
         await runIntake(intake, id);
+        const [asked] = await db.select().from(schema.decisionRequests).where(and(eq(schema.decisionRequests.requestId, id), eq(schema.decisionRequests.type, "publish"), eq(schema.decisionRequests.status, "open")));
+        if (asked && confirm) {
+          await decide(db, { decisionId: asked.id, user: (await person()).user, payload: { action: "continue" }, key: KEY, allowed });
+          await runIntake(intake, id);
+        }
         return reopened;
       },
     };
@@ -280,8 +288,9 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     await t.write(0, ready(R1), story("One"), APPROVE);
     await t.write(1, VAGUE);
     await t.answerTo((await t.children())[1]!.id, { action: "reject", note: "" });
-    await t.poll();
-    expect((await t.ask()).type).toBe("untraced");
+    await t.poll(false);
+    // The confirmation lists only the epic that will exist, and names the requirement left out.
+    expect(await t.ask()).toMatchObject({ type: "publish", context: { plan: { epics: [{ title: "Cancelling", stories: ["One"] }], untraced: ["R2"] } } });
     await t.answerTo(t.id, { action: "continue" });
     await t.poll();
     expect(await t.status()).toBe("published");
@@ -294,6 +303,8 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     await t.write(0, ready(R1), story("One"), APPROVE);
     await t.write(1, ready(R2), story("Two"), APPROVE);
     await advanceBriefs(db);
+    await runIntake(t.intake, t.id);
+    await t.answerTo(t.id, { action: "continue" });
     await Promise.all([runIntake(t.intake, t.id), runIntake(t.intake, t.id), runIntake(t.intake, t.id)]);
     expect([t.github.calls, t.github.attached]).toEqual([3, 2]);
     expect(await t.status()).toBe("published");
@@ -400,16 +411,85 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     expect(await t.status()).toBe("published");
   });
 
-  it("G2: a requirement without a story stops publishing until a person says to publish without it", async () => {
+  it("nothing is published until a person confirms exactly what will be created, and where", async () => {
+    const t = await setup({ epics: [epic("Cancelling", "R1"), epic("Reasons", "R2")] });
+    await t.write(0, SPLIT, story("One"), APPROVE, story("Two"), APPROVE);
+    await t.write(1, ready(R2), story("Three"), APPROVE);
+    expect(await t.poll(false)).toBe(true);
+    expect(await t.status()).toBe("needs_human");
+    expect(t.github.calls).toBe(0);
+    const ask = await t.ask();
+    expect(ask).toMatchObject({
+      type: "publish", status: "open",
+      context: { plan: { repo: REPO, epics: [{ title: "Cancelling", stories: ["One", "Two"] }, { title: "Reasons", stories: ["Three"] }], untraced: [] } },
+      options: [{ key: "continue", label: "Publish them" }, { key: "reject" }],
+    });
+    // Polling again neither publishes nor asks twice.
+    await t.poll(false);
+    expect(t.github.calls).toBe(0);
+    expect((await db.select().from(schema.decisionRequests).where(eq(schema.decisionRequests.requestId, t.id))).filter((a) => a.type === "publish")).toHaveLength(1);
+    await t.answerTo(t.id, { action: "continue" });
+    await t.poll(false);
+    expect(await t.status()).toBe("published");
+    expect(t.github.tree()).toEqual([[100, "Cancelling", [101, 102]], [103, "Reasons", [104]]]);
+  });
+
+  it("rejecting at the confirmation publishes nothing and rejects the brief", async () => {
+    const t = await setup();
+    await t.write(0, ready(R1), story("One"), APPROVE);
+    await t.write(1, ready(R2), story("Two"), APPROVE);
+    await t.poll(false);
+    await t.answerTo(t.id, { action: "reject", note: "" });
+    await t.poll();
+    expect(await t.status()).toBe("rejected");
+    expect(t.github.calls).toBe(0);
+  });
+
+  it("a confirmed publish that fails halfway carries on without asking again", async () => {
+    const t = await setup();
+    await t.write(0, ready(R1), story("One"), APPROVE);
+    await t.write(1, ready(R2), story("Two"), APPROVE);
+    await t.poll(false);
+    await t.answerTo(t.id, { action: "continue" });
+    t.github.failAfterCreating = 1;
+    t.github.failBeforeAttaching = 1;
+    for (let i = 0; i < 6 && (await t.status()) !== "published"; i++) {
+      await t.poll(false);
+      // Each failure is retried; if the worker gives up, the person only has to say "try again".
+      if ((await t.status()) === "needs_human") {
+        expect((await t.ask()).type).toBe("internal_error");
+        await t.answerTo(t.id, { action: "continue" });
+      }
+    }
+    expect(await t.status()).toBe("published");
+    expect(t.github.tree()).toEqual([[100, "Cancelling orders", [101, 102]]]);
+    expect((await db.select().from(schema.decisionRequests).where(eq(schema.decisionRequests.requestId, t.id))).filter((a) => a.type === "publish")).toHaveLength(1);
+  });
+
+  it("a confirmation counts only for what was shown: if the stories change, the person is asked again", async () => {
+    const t = await setup();
+    await t.write(0, ready(R1), story("One"), APPROVE);
+    await t.write(1, ready(R2), story("Two"), APPROVE);
+    await t.poll(false);
+    await t.answerTo(t.id, { action: "continue" });
+    // Between the answer and the worker, a story's text changes.
+    const [draft] = await db.select().from(schema.storyDrafts).where(eq(schema.storyDrafts.requestId, (await t.children())[1]!.id));
+    await db.update(schema.storyDrafts).set({ body: story("Two, changed") }).where(eq(schema.storyDrafts.id, draft!.id));
+    await t.poll(false);
+    expect(t.github.calls).toBe(0);
+    expect(await t.ask()).toMatchObject({ type: "publish", status: "open", context: { plan: { epics: [{ stories: ["One", "Two, changed"] }] } } });
+  });
+
+  it("G2: a requirement without a story is named in the confirmation, and publishing leaves it out", async () => {
     const t = await setup();
     await t.write(0, ready(R1), story("One"), APPROVE);
     await t.write(1, VAGUE);
     await t.answerTo((await t.children())[1]!.id, { action: "reject", note: "" });
-    expect(await t.poll()).toBe(true);
+    expect(await t.poll(false)).toBe(true);
     expect(await t.status()).toBe("needs_human");
     expect(t.github.issues).toEqual([]);
     expect(await t.ask()).toMatchObject({
-      type: "untraced", status: "open", context: { untraced: ["R2"], lastFindings: ["R2 has no story: a person rejected it"] },
+      type: "publish", status: "open", context: { untraced: ["R2"], plan: { untraced: ["R2"], epics: [{ stories: ["One"] }] }, lastFindings: ["R2 has no story: a person rejected it"] },
       options: [{ key: "continue", label: "Publish the other stories without them" }, { key: "reject" }],
     });
     await t.answerTo(t.id, { action: "continue" });
@@ -432,7 +512,7 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     expect(t.github.calls).toBe(0);
   });
 
-  it("an answer to a different question does not waive G2", async () => {
+  it("an answer to a different question does not confirm publishing", async () => {
     const t = await setup();
     await t.write(0, ready(R1), story("One"), APPROVE);
     await t.write(1, VAGUE);
@@ -445,8 +525,8 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     expect((await t.ask()).type).toBe("internal_error");
     await db.update(schema.requests).set({ secretFingerprints: [], secretKeyId: null }).where(eq(schema.requests.id, t.id));
     await t.answerTo(t.id, { action: "continue" });
-    await t.poll();
-    expect((await t.ask()).type).toBe("untraced"); // still asked
+    await t.poll(false);
+    expect((await t.ask()).type).toBe("publish"); // still asked
     expect(t.github.calls).toBe(0);
   });
 

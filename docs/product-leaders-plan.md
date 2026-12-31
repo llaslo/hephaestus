@@ -1,6 +1,6 @@
 # Product leaders plan
 
-Status: planned on 2026-12-31. PRs 1 to 3 are done (2026-12-31); PR 4 is next. The owner answered the ten questions the first draft left open the same day; they are decisions P14 to P23 below.
+Status: planned on 2026-12-31. PRs 1 to 4 are done (2026-12-31); PR 5 is next. The owner answered the ten questions the first draft left open the same day; they are decisions P14 to P23 below.
 
 ## Goal
 
@@ -111,6 +111,8 @@ The explanation is stored in the decision request's `context`, next to `lastFind
 
 **Confirm before publishing.** When a brief's stories are all finished, it stops with a new decision type, `publish`. The page lists exactly what will be created: each epic and story by title, in which tracker and where. Nothing is sent until the person confirms. The end-to-end eval's scripted person confirms it.
 
+**As built (PR 4).** The `publish` question holds the plan it showed: the place, each epic with its stories' titles, the requirements left out, and a key made from the epics, the stories' text and the place. The worker publishes only when a signed, accepted answer exists for the same key, and it looks that up each time instead of remembering it in the run, so a publish that fails halfway carries on and a changed story asks again. The earlier separate question, "publish the other stories without them?", is now part of this one: the page names the requirements left out. The end-to-end eval's scripted person confirms only when nothing is left out.
+
 **The tracker interface.** Publishing today calls `GitHubAdapter` directly. It moves behind an interface with what publishing needs: create an epic, create a story under an epic, find an item by our marker, comment. GitHub is the first implementation, unchanged in behaviour. A project using GitHub names one of its repos as the place issues go (P6: this is where the issues live, not which code a story is for).
 
 **Provenance.** One module is the only way to write to a tracker. Creating is always allowed. Changing or commenting is allowed only on an item that our own record and the item's marker both say we created. Anything else needs a signed decision naming that item and that change, made with the existing `decide()` signing; the module refuses without one. After such a change it leaves a comment on the item: what changed, who approved it, when, and a link to the brief. The text before the change is kept in the database.
@@ -136,7 +138,7 @@ Each one leaves `main` working, has tests, and is checked in a browser where it 
 | 1 (done) | The inbox, the count in the navigation, the banner on a brief, the three states, "publishing next", and the fixed questions reworded. No agent changes. | A person who has never seen the system can find what is waiting and open it in one click. Existing tests pass. |
 | 2 (done) | The explainer: output schema, `explanationGate`, eval suite, prompt v1, run at each wording stop and for the analyst's questions, and stored. Not shown yet. | Suite at 95% or higher. A failed explainer never blocks a stop (tested). |
 | 3 (done) | The decision page with highlights, labels, explanations and examples, for kicked-back requests and for the analyst's questions; the `reword` action; the request run again from triage; a reworded requirement making a new PRD version that is approved again. | In a browser: a vague request is highlighted, an example is chosen and edited, and the request goes on to stories. A reworded requirement stops for the PRD's approval and then only that requirement is written again. End-to-end score not below the recorded one. |
-| 4 | Confirm before publishing: the `publish` decision and its page. | A finished brief publishes nothing until confirmed. Tests cover confirm, reject, and a repeat after a failure. |
+| 4 (done) | Confirm before publishing: the `publish` decision and its page. | A finished brief publishes nothing until confirmed. Tests cover confirm, reject, and a repeat after a failure. |
 | 5 | Projects: tables, migration from `.env.local`, the project page (name, description, context, repos typed in), the picker on the brief form, lists by project. Context is stored but not yet given to agents. | An existing installation behaves as before with one project. A second project keeps its briefs apart. |
 | 6 | Budgets for a project, a user and a brief; the guard before every agent call; the stop message; settings and spend on the project page. | Tests cover each limit, the lowest winning, and a period rolling over. A brief stops at its limit with a message naming it. |
 | 7 | Project context given to agents: new versions of the prompts, the source marks in stories with their gate and the reviewer's check, suites and end-to-end run again. | Every suite at 95% or higher and the end-to-end score not below the recorded one, with and without context. A false source mark is rejected (tested and in the suite). |
