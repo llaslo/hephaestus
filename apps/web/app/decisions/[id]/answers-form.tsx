@@ -1,7 +1,10 @@
 "use client";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { decideAction, type DecideState } from "../../actions";
+import type { Explained } from "@hephaestus/core";
 import { Callout } from "../../ui/parts";
+import { Marked, Num } from "./marked";
+import { ExampleNote, Examples } from "./reword-form";
 
 /** The form's error, brought into view: the person is usually at the bottom of a long form when it appears. */
 export function FormError({ error }: { error?: string }) {
@@ -12,13 +15,29 @@ export function FormError({ error }: { error?: string }) {
   return error ? <div ref={box} tabIndex={-1}><Callout kind="error" pre>{error}</Callout></div> : null;
 }
 
-/** One answer per question, in order. An empty answer tells the analyst nobody knows yet. */
-export function AnswersForm(props: { decisionId: string; briefId: string; questions: string[] }) {
+/**
+ * One answer per question, in order. An empty answer tells the analyst nobody knows yet.
+ * With an explanation, each question shows the words of the brief it is about and example answers to start from.
+ */
+export function AnswersForm(props: { decisionId: string; briefId: string; questions: string[]; explained?: Explained | null }) {
   const [state, action, pending] = useActionState<DecideState, FormData>(decideAction, {});
   const [answers, setAnswers] = useState<string[]>(props.questions.map(() => ""));
+  const [chosen, setChosen] = useState<(string | null)[]>(props.questions.map(() => null));
   const answered = answers.filter((a) => a.trim()).length;
+  // One entry per question, in the questions' order. Anything else cannot be matched to them, and is not shown.
+  const explained = props.explained?.problems.length === props.questions.length ? props.explained : null;
+  const set = (i: number, value: string) => setAnswers(answers.map((a, j) => (j === i ? value : a)));
   return (
     <>
+      {explained && explained.problems.some((p) => p.quote.trim()) && (
+        <section className="section">
+          <div className="section-header">
+            <h2 className="section-title">Your brief, with what each question is about marked</h2>
+            <p className="section-desc">Each number matches a question below.</p>
+          </div>
+          <Marked text={explained.text} quotes={explained.problems.map((p) => p.quote)} anchor="question-" />
+        </section>
+      )}
       <section className="section">
         <div className="section-header">
           <h2 className="section-title">Your answers</h2>
@@ -32,15 +51,41 @@ export function AnswersForm(props: { decisionId: string; briefId: string; questi
           <input type="hidden" name="decisionId" value={props.decisionId} />
           <input type="hidden" name="briefId" value={props.briefId} />
           <input type="hidden" name="payload" value={JSON.stringify({ action: "answer", answers })} />
-          {props.questions.map((q, i) => (
-            <div className="field" key={q}>
-              <label className="label" htmlFor={`a${i}`}>{i + 1}. {q}</label>
+          {props.questions.map((q, i) => {
+            const about = explained?.problems[i];
+            const box = (
               <textarea
                 className="textarea" id={`a${i}`} rows={3} maxLength={2000} placeholder="Leave empty if nobody knows yet"
-                value={answers[i]} onChange={(e) => setAnswers(answers.map((a, j) => (j === i ? e.target.value : a)))}
+                value={answers[i]} onChange={(e) => set(i, e.target.value)}
               />
-            </div>
-          ))}
+            );
+            if (!about) return <div className="field" key={q}><label className="label" htmlFor={`a${i}`}>{i + 1}. {q}</label>{box}</div>;
+            return (
+              <div className="field-group problem" key={q} id={`question-${i + 1}`}>
+                <div className="field-group-header">
+                  <label className="field-group-title" htmlFor={`a${i}`}><Num n={i + 1} /><span className="sr-only">Question {i + 1}: </span>{q}</label>
+                </div>
+                <div className="field-group-body">
+                  <div>
+                    {about.quote.trim() && <p className="problem-quote">You wrote: <q>{about.quote.trim()}</q></p>}
+                    <p>{about.explanation}</p>
+                  </div>
+                  <Examples
+                    id={`examples-${i}`} title="Example answers to start from" examples={about.examples} chosen={answers[i] === chosen[i] ? chosen[i]! : null}
+                    onChoose={(e) => {
+                      set(i, e);
+                      setChosen(chosen.map((c, j) => (j === i ? e : c)));
+                    }}
+                  />
+                  <div className="field">
+                    <span className="label">Your answer</span>
+                    {box}
+                    <ExampleNote shown={answers[i] !== "" && answers[i] === chosen[i]} />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
           <div className="form-actions">
             <button type="submit" className="btn btn-primary" disabled={pending} aria-busy={pending}>Send the answers</button>
             <span className="help">{answered} of {props.questions.length} answered</span>

@@ -1,6 +1,6 @@
 # Product leaders plan
 
-Status: planned on 2026-12-31. PRs 1 and 2 are done (2026-12-31); PR 3 is next. The owner answered the ten questions the first draft left open the same day; they are decisions P14 to P23 below.
+Status: planned on 2026-12-31. PRs 1 to 3 are done (2026-12-31); PR 4 is next. The owner answered the ten questions the first draft left open the same day; they are decisions P14 to P23 below.
 
 ## Goal
 
@@ -89,6 +89,8 @@ The explanation is stored in the decision request's `context`, next to `lastFind
 
 **When the text is a requirement of an approved PRD (P14).** The reworded requirement makes a new PRD version, recorded as changed by that person, and the brief stops for approval of the PRD again. The approval page shows what changed since the version approved before. Once approved, only the request for the changed requirement runs again; the other requirements keep their stories, and the grouping into epics is kept because the requirement keeps its id.
 
+**As built (PR 3).** A `reword` answer names problems by their position in the explanation and gives new words for each; the same code builds the text on the page and in the worker, so what a person sees before sending is what is used. A reworded request keeps its first wording in `requests.original_body`. `reword` is offered only when the explanation's quotes come from the request's own text. A reworded requirement makes a PRD version marked with who changed it and a question of type `prd_change` on the brief; the request waits, and the other requirements carry on. On that page only the reworded requirements can be edited, and none can be added or removed, because the other stories stand. Two requirements reworded before approval become one question. The approved version supersedes the one before it (`prds.superseded_at`); earlier versions are kept. Not built: rejecting only the change. A person who thinks better of it edits the requirement back on the approval page.
+
 **Evals.** The explainer is a new prompt with no baseline: cases and expected results first, 95% or higher, recorded in `evals/SCORES.md`, hash pinned in `packages/core/test/personas.test.ts`. Cases come from stops the existing suites and the end-to-end eval already produce. Code checks the gate and a list of banned words; a judge checks that the quote is the real cause, that the explanation would make sense to someone who has never seen the system, and that each example fixes the problem named. Start on Haiku.
 
 ### Part B: projects
@@ -133,7 +135,7 @@ Each one leaves `main` working, has tests, and is checked in a browser where it 
 |---|---|---|
 | 1 (done) | The inbox, the count in the navigation, the banner on a brief, the three states, "publishing next", and the fixed questions reworded. No agent changes. | A person who has never seen the system can find what is waiting and open it in one click. Existing tests pass. |
 | 2 (done) | The explainer: output schema, `explanationGate`, eval suite, prompt v1, run at each wording stop and for the analyst's questions, and stored. Not shown yet. | Suite at 95% or higher. A failed explainer never blocks a stop (tested). |
-| 3 | The decision page with highlights, labels, explanations and examples, for kicked-back requests and for the analyst's questions; the `reword` action; the request run again from triage; a reworded requirement making a new PRD version that is approved again. | In a browser: a vague request is highlighted, an example is chosen and edited, and the request goes on to stories. A reworded requirement stops for the PRD's approval and then only that requirement is written again. End-to-end score not below the recorded one. |
+| 3 (done) | The decision page with highlights, labels, explanations and examples, for kicked-back requests and for the analyst's questions; the `reword` action; the request run again from triage; a reworded requirement making a new PRD version that is approved again. | In a browser: a vague request is highlighted, an example is chosen and edited, and the request goes on to stories. A reworded requirement stops for the PRD's approval and then only that requirement is written again. End-to-end score not below the recorded one. |
 | 4 | Confirm before publishing: the `publish` decision and its page. | A finished brief publishes nothing until confirmed. Tests cover confirm, reject, and a repeat after a failure. |
 | 5 | Projects: tables, migration from `.env.local`, the project page (name, description, context, repos typed in), the picker on the brief form, lists by project. Context is stored but not yet given to agents. | An existing installation behaves as before with one project. A second project keeps its briefs apart. |
 | 6 | Budgets for a project, a user and a brief; the guard before every agent call; the stop message; settings and spend on the project page. | Tests cover each limit, the lowest winning, and a period rolling over. A brief stops at its limit with a message naming it. |

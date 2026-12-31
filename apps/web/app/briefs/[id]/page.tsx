@@ -23,12 +23,12 @@ type Row = View["requirements"][number];
 type Item = View["epics"][number]["items"][number];
 
 /** Where one requirement stands, or the one request of a brief without a PRD. */
-function Progress({ row }: { row: Item }) {
+function Progress({ row, prdChanged }: { row: Item; prdChanged?: boolean }) {
   if (row.askId) return <Link className="badge badge-attention" href={`/decisions/${row.askId}`}><Icon name="person" />Waiting on you</Link>;
   switch (row.request?.status) {
     case undefined: return <Badge kind="outline" icon="circle">Not started</Badge>;
     case "open": return <Badge kind="info" icon="spinner" spin>Agents are writing</Badge>;
-    case "needs_human": return <Badge kind="info" icon="clock">Your answer is being applied</Badge>;
+    case "needs_human": return <Badge kind="info" icon="clock">{prdChanged ? "Reworded: starts when you approve the PRD" : "Your answer is being applied"}</Badge>;
     case "stories_ready": return <Badge kind="success" icon="check">Stories written</Badge>;
     case "rejected": return <Badge kind="danger" icon="x-circle">Rejected</Badge>;
     default: return <Badge kind="neutral" icon="circle">{STATUS[row.request!.status]}</Badge>;
@@ -36,11 +36,11 @@ function Progress({ row }: { row: Item }) {
 }
 
 /** One requirement with where it stands and the stories written from it. */
-function RequirementRow({ row }: { row: Row }) {
+function RequirementRow({ row, prdChanged }: { row: Row; prdChanged: boolean }) {
   return (
     <LiveRow className={row.askId ? "row-attention" : undefined} signature={`${row.request?.status}${row.askId}${row.stories.map((s) => s.issue?.number).join()}`}>
       <td><span className="ref" title={row.requirement.text}>{row.requirement.ref}</span></td>
-      <td><Progress row={row} /></td>
+      <td><Progress row={row} prdChanged={prdChanged} /></td>
       <td className="cell-wide"><StoryLinks stories={row.stories} /></td>
     </LiveRow>
   );
@@ -62,6 +62,7 @@ function StoryLinks({ stories }: { stories: Item["stories"] }) {
 
 function PrdState({ prd }: { prd: NonNullable<View["prd"]> }) {
   if (prd.approvedAt) return <Badge kind="success" icon="check-circle">Approved</Badge>;
+  if (prd.changedByUserId) return <Badge kind="attention" icon="person">Changed, waiting for your approval</Badge>;
   if (!prd.audit) return <Badge kind="info" icon="spinner" spin>Draft, being checked</Badge>;
   if (prd.audit.verdict === "approve") return <Badge kind="neutral" icon="check">Draft, checked: no problems found</Badge>;
   return <Badge kind="attention" icon="alert">Draft, the check found {prd.audit.findings.length} problem(s)</Badge>;
@@ -71,7 +72,8 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   await requireUser();
   const view = await briefView(db, (await params).id);
   if (!view) notFound();
-  const { request, prd, approver, ask, answers, costUsd, approvalPending, requirements, epics } = view;
+  const { request, prd, inForce, approver, ask, answers, costUsd, approvalPending, requirements, epics } = view;
+  const prdChanged = ask?.type === "prd_change";
   const { removed, answered } = await searchParams;
   const { status } = request;
   const working = status === "open";
@@ -101,7 +103,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
     path: request.path,
     status,
     submitted: when(request.createdAt),
-    prd: prd ? { version: prd.version, approved: prd.approvedAt !== null, audited: prd.audit !== null } : null,
+    prd: prd ? { version: prd.version, approved: prd.approvedAt !== null || inForce, audited: prd.audit !== null } : null,
     approver: approver?.login ?? null,
     ask: ask?.type ?? null,
     approvalPending,
@@ -132,7 +134,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
               kind="warning" icon="person" title={`Waiting on you: ${ask.question}`}
               actions={<Link className="btn btn-primary" href={`/decisions/${ask.id}`}>{guide(ask.type).action}<Icon name="arrow" /></Link>}
             >
-              Nothing more happens on this brief until you answer.
+              {prdChanged ? "The other requirements carry on in the meantime. The reworded one is written again once you approve." : "Nothing more happens on this brief until you answer."}
             </Callout>
           ) : status === "needs_human" ? (
             <Callout kind="info" icon="spinner" spin title="Your answer is saved.">Work continues within a minute.</Callout>
@@ -229,7 +231,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
                   <thead>
                     <tr><th scope="col">Requirement</th><th scope="col">Progress</th><th scope="col">Stories</th></tr>
                   </thead>
-                  {epics.length === 0 ? <tbody>{requirements.map((row) => <RequirementRow key={row.requirement.id} row={row} />)}</tbody> : epics.map(({ epic, issue, items }, i) => (
+                  {epics.length === 0 ? <tbody>{requirements.map((row) => <RequirementRow key={row.requirement.id} row={row} prdChanged={prdChanged} />)}</tbody> : epics.map(({ epic, issue, items }, i) => (
                     <tbody key={epic.id}>
                       <LiveRow className="row-group" signature={`${issue?.number}`}>
                         <th colSpan={3} scope="rowgroup">
@@ -241,7 +243,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
                           <span className="cell-sub">{epic.summary}</span>
                         </th>
                       </LiveRow>
-                      {items.map((row) => row.requirement && <RequirementRow key={row.requirement.id} row={{ ...row, requirement: row.requirement }} />)}
+                      {items.map((row) => row.requirement && <RequirementRow key={row.requirement.id} row={{ ...row, requirement: row.requirement }} prdChanged={prdChanged} />)}
                     </tbody>
                   ))}
                 </table>

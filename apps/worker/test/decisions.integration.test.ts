@@ -20,6 +20,9 @@ const story = (title: string, extra = "") =>
   ].join("\n");
 const APPROVE = JSON.stringify({ verdict: "approve", findings: [] });
 const VAGUE = JSON.stringify({ decision: "needs-human", human_reason: "vague", reason: "WHY" });
+const EXPLAINED = JSON.stringify({
+  problems: [{ quote: "want to cancel orders", kind: "vague", explanation: "It does not say what they can do.", examples: ["can cancel an order before it ships", "can cancel any order"] }],
+});
 const READY = JSON.stringify({ decision: "ready", role: "customer", features: ["Customers can cancel an order."], reason: "r" });
 
 describe.skipIf(!url)("sign-in and decisions (integration)", async () => {
@@ -31,11 +34,12 @@ describe.skipIf(!url)("sign-in and decisions (integration)", async () => {
   const allowed = allowList(`${ALICE}:alice`);
   const person = () => signIn(db, { id: ALICE, login: "alice" }, allowed);
 
-  async function setup(steps: string[], config: Partial<Config> = {}) {
+  /** With `explainer`, the workflow has the agent that says which words stopped the work, as production does. */
+  async function setup(steps: string[], config: Partial<Config> = {}, explainer = false) {
     const { request } = await submitRequest(db, { text: "Customers want to cancel orders.", source: "test" }, FP);
     const calls: AgentTask[] = [];
     const deps: RefineDeps = {
-      db, personas,
+      db, personas: explainer ? { ...personas, explainer: all.get("explainer") as RefineDeps["personas"]["explainer"] } : personas,
       policy: { defaultRuntime: "messages", byPersona: {}, byRepo: {}, pinnedRepos: [] },
       config: { HEPH_DAILY_BUDGET_USD: 1e6, HEPH_RUN_BUDGET_USD: 100, HEPH_MAX_LOCAL_WAIT_SECONDS: 0, HEPH_FINGERPRINT_KEY: FP, HEPH_APPROVAL_KEY: KEY, HEPH_ALLOWED_GITHUB_USERS: allowed, ...config } as Config,
       log: () => undefined,
@@ -125,6 +129,46 @@ describe.skipIf(!url)("sign-in and decisions (integration)", async () => {
     expect(t.calls[1]!.prompt).toContain("Customers can cancel an unshipped order.");
     expect((await t.runs()).map((r) => r.status)).toEqual(["blocked", "succeeded"]);
     expect(await t.ask()).toMatchObject({ status: "decided", decision: "proceed", decidedBy: "alice", decidedByUserId: user.id, consumedAt: expect.any(Date) });
+  });
+
+  it("reword: the person's wording replaces the marked words, the first wording is kept, and the request is read again from the start", async () => {
+    const t = await setup([VAGUE, EXPLAINED, READY, story("Written"), APPROVE], {}, true);
+    await t.go();
+    expect((await t.ask()).options.map((o) => o.key)).toEqual(["reword", "proceed", "reject"]);
+    await expect(t.answer({ action: "reword", replacements: [{ problem: 1, text: "x" }] })).rejects.toThrow("not on this page");
+    await expect(t.answer({ action: "reword", replacements: [{ problem: 0, text: "want to cancel orders" }] })).rejects.toThrow("Nothing would change");
+    expect(await t.status()).toBe("needs_human");
+    await t.answer({ action: "reword", replacements: [{ problem: 0, text: "can cancel an order before it ships" }] });
+    await t.go();
+    expect(await t.status()).toBe("stories_ready");
+    const [request] = await db.select().from(schema.requests).where(eq(schema.requests.id, t.id));
+    expect(request).toMatchObject({ body: "Customers can cancel an order before it ships.", originalBody: "Customers want to cancel orders." });
+    // Triage reads the reworded request, and nothing of the first run is carried over.
+    expect(t.calls[2]!.persona).toBe("triage");
+    expect(t.calls[2]!.prompt).toContain("Customers can cancel an order before it ships.");
+    expect(t.calls[2]!.prompt).not.toContain("want to cancel orders");
+    expect((await t.runs()).map((r) => r.status)).toEqual(["blocked", "succeeded"]);
+    expect(await t.ask()).toMatchObject({ status: "decided", decision: "reword", decidedBy: "alice", consumedAt: expect.any(Date) });
+    expect((await decisionView(db, (await t.ask()).id))!.explanation).toMatchObject({ text: "Customers want to cancel orders.", problems: [{ quote: "want to cancel orders" }] });
+  });
+
+  it("reword: a second rewording keeps the very first wording", async () => {
+    const again = JSON.stringify({ problems: [{ quote: "before it ships", kind: "vague", explanation: "It does not say when that is.", examples: ["until it is packed", "within an hour"] }] });
+    const t = await setup([VAGUE, EXPLAINED, VAGUE, again], {}, true);
+    await t.go();
+    await t.answer({ action: "reword", replacements: [{ problem: 0, text: "can cancel an order before it ships" }] });
+    await t.go();
+    await t.answer({ action: "reword", replacements: [{ problem: 0, text: "until it is packed" }] });
+    expect(await applyDecision(db, t.id, KEY, allowed)).toBe("applied");
+    const [request] = await db.select().from(schema.requests).where(eq(schema.requests.id, t.id));
+    expect(request).toMatchObject({ body: "Customers can cancel an order until it is packed.", originalBody: "Customers want to cancel orders." });
+  });
+
+  it("reword is offered only when the question says which words stopped the work", async () => {
+    const t = await setup([VAGUE]);
+    await t.go();
+    expect((await t.ask()).options.map((o) => o.key)).toEqual(["proceed", "reject"]);
+    await expect(t.answer({ action: "reword", replacements: [{ problem: 0, text: "x" }] })).rejects.toThrow("does not fit this question");
   });
 
   it("a story a person writes is approved as written, without an agent", async () => {

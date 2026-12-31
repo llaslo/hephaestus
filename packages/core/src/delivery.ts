@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "./db/client.js";
 import { decisionRequests, epics, prds, requests, requirements, stories, storyDrafts, users, workflowRuns, type Epic, type Request, type Requirement, type Story, type StoryDraft } from "./db/schema.js";
@@ -11,7 +11,7 @@ const FINISHED: ReadonlySet<Request["status"]> = new Set(["stories_ready", "reje
 /**
  * Start a brief's stories as requests the story workflow picks up. With a PRD, each requirement gets a
  * request of its own, holding the requirement's text alone. Without one, the brief's single epic gets one
- * request holding the brief's text. Either is what triage and the story agents were evaluated on: one
+ * request holding the brief's text. Only the PRD in force counts: a version approved in its place supersedes it. Either is what triage and the story agents were evaluated on: one
  * standalone request. Safe to repeat: a requirement, or an epic, never gets a second request.
  */
 export async function startStories(tx: Tx, brief: Request): Promise<number> {
@@ -31,7 +31,7 @@ export async function startStories(tx: Tx, brief: Request): Promise<number> {
     .select({ requirement: requirements })
     .from(requirements)
     .innerJoin(prds, eq(prds.id, requirements.prdId))
-    .where(and(eq(prds.requestId, brief.id), isNotNull(prds.approvedAt)))
+    .where(and(eq(prds.requestId, brief.id), isNotNull(prds.approvedAt), isNull(prds.supersededAt)))
     .orderBy(asc(requirements.position));
   if (!rows.length) return 0;
   const made = await tx
@@ -119,7 +119,7 @@ const approvedRequirements = async (db: Db, briefId: string): Promise<Requiremen
       .select({ requirement: requirements })
       .from(requirements)
       .innerJoin(prds, eq(prds.id, requirements.prdId))
-      .where(and(eq(prds.requestId, briefId), isNotNull(prds.approvedAt)))
+      .where(and(eq(prds.requestId, briefId), isNotNull(prds.approvedAt), isNull(prds.supersededAt)))
       .orderBy(asc(requirements.position))
   ).map((r) => r.requirement);
 

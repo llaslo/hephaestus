@@ -107,12 +107,13 @@ function prdSteps(p: Progress): Step[] {
       return { label: "PRD drafted", state, note: state === "waiting" ? person : state === "current" ? "The PRD is being written" : state === "done" ? `Version ${prd!.version}` : "" };
     })(),
     (() => {
-      const state = pick(p.ask === "prd_approval" || p.ask === "prd_draft_cap", prd !== null && !approved && (status === "open" || idle), approved);
+      const state = pick(p.ask === "prd_approval" || p.ask === "prd_draft_cap" || p.ask === "prd_change", prd !== null && !approved && (status === "open" || idle), approved);
       const working = p.approvalPending || idle ? "Recording your approval" : prd?.audited ? "Being redrafted" : "Being audited";
       return { label: "PRD approved", state, note: state === "waiting" ? person : state === "current" ? working : state === "done" ? `By ${p.approver ?? "a person"}` : "" };
     })(),
     (() => {
-      const state = pick(status === "writing" && waitingOn > 0, status === "writing" || planning, allFinished || status === "published" || publishing);
+      // While a changed PRD waits for approval, the other requirements' stories are still being written.
+      const state = pick(status === "writing" && waitingOn > 0, status === "writing" || planning || p.ask === "prd_change", allFinished || status === "published" || publishing);
       return { label: "Stories written", state, note: state === "waiting" ? `${waitingOn} waiting on you` : state === "upcoming" ? "" : planning ? "Planning the epics" : count };
     })(),
     (() => {

@@ -26,6 +26,8 @@ export function DecisionForm(props: {
   role: string;
   features: Feature[];
   request: string;
+  /** Leave out the reject button: the form around this one has it. */
+  noReject?: boolean;
 }) {
   const [state, action, pending] = useActionState<DecideState, FormData>(decideAction, {});
   const [role, setRole] = useState(props.role);
@@ -105,7 +107,7 @@ export function DecisionForm(props: {
           </form>
         </section>
       )}
-      <Reject subject={props.subject} decisionId={props.decisionId} briefId={props.briefId} action={action} pending={pending} />
+      {!props.noReject && <Reject subject={props.subject} decisionId={props.decisionId} briefId={props.briefId} action={action} pending={pending} />}
     </>
   );
 }

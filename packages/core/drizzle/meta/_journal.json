@@ -57,6 +57,13 @@
       "when": 1798656796884,
       "tag": "0007_epics",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798735255468,
+      "tag": "0008_rewording",
+      "breakpoints": true
     }
   ]
 }

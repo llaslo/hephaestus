@@ -170,3 +170,13 @@ What the brief runs show, beyond the score:
 - **Epics per PRD**: one or two for a PRD of two to five requirements in the second run; one first-run PRD of three requirements became three epics.
 - **Cost**: the reviewer is 81% ($0.592 of $0.728). The four brief agents together cost $0.056.
 
+### With rewording (2026-12-31)
+
+The decision page gained the `reword` answer and a changed PRD is approved again. The scripted person in this eval does not reword, so these runs check that nothing else moved: the same 87 runs, same prompts, with the explainer now also run at each wording stop.
+
+| Date | Reached the expected end | Requests | Briefs | Stories approved | Stopped for a person | Cost |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-31 | 95.4% (83/87) | 57/60 | 26/27 | 47/51 | 36/36 | $0.837 |
+| 2026-12-31 | 97.7% (85/87) | 58/60 | 27/27 | 49/51 | 36/36 | $0.810 |
+
+Together 168 of 174, 96.6%, against 170 of 174 (97.7%) for the two runs above. Both runs pass, and the lower one equals the lower run recorded before. All six failures are the known thin-request weakness: the writer and reviewer disagreed for three drafts, or the reviewer escalated a detail the request leaves open (`bulk-price` r2 in both runs, `pipeline-split` r2, `timesheet-lock` r3, `inventory-alert-split` r1, and one requirement of `brief-suggest-prd` r3). None is in code this change touched, and every run that needed a person stopped for one. The explainer adds about $0.05 a run.

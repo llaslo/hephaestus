@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  advanceBriefs, allowList, briefEpics, briefStories, createDb, decide, epicMarker, eq, finishedStories, finishedStory, schema, signIn, storyMarker, submitRequest,
+  advanceBriefs, allowList, briefEpics, briefStories, briefView, createDb, decide, decisionView, epicMarker, eq, finishedStories, finishedStory, schema, signIn, storyMarker, submitRequest,
   type AgentTask, type Config, type DecisionPayload, type Prd,
 } from "@hephaestus/core";
 import { loadTestPersonas } from "./personas.js";
@@ -34,6 +34,8 @@ const ready = (feature: string) => JSON.stringify({ decision: "ready", role: "cu
 const SPLIT = JSON.stringify({ decision: "split", role: "customer", features: ["Cancel from the order page.", "Cancel from the email."], reason: "Two." });
 const VAGUE = JSON.stringify({ decision: "needs-human", human_reason: "vague", reason: "WHY" });
 const APPROVE = JSON.stringify({ verdict: "approve", findings: [] });
+/** The explainer, pointing at these words of the person's text. */
+const explained = (quote: string) => JSON.stringify({ problems: [{ quote, kind: "vague", explanation: "It does not say where.", examples: ["on the order page", "in the confirmation email"] }] });
 const epic = (title: string, ...requirements: string[]) => ({ title, summary: `About ${title.toLowerCase()}.`, requirements });
 /** One epic for both requirements, unless a test plans otherwise. */
 const ONE_EPIC = [epic("Cancelling orders", "R1", "R2")];
@@ -53,7 +55,7 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
   const person = () => signIn(db, { id: githubId, login: "alice" }, allowed);
 
   /** A brief whose PRD a person has approved and whose epics are planned. With `path: "epic"`: a brief with no PRD, named as one epic. */
-  async function setup(opts: { text?: string; epics?: ReturnType<typeof epic>[]; path?: "epic"; plans?: string[] } = {}) {
+  async function setup(opts: { text?: string; epics?: ReturnType<typeof epic>[]; path?: "epic"; plans?: string[]; explainer?: boolean } = {}) {
     const replies: string[] = [];
     const calls: AgentTask[] = [];
     /** GitHub, as far as publishing goes: issues found again by their marker, and sub-issues attached once. */
@@ -113,7 +115,10 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
         },
       },
     };
-    const refine: RefineDeps = { ...base, personas: { triage: all.get("triage"), writer: all.get("story-writer"), reviewer: all.get("story-reviewer") } as RefineDeps["personas"] };
+    const refine: RefineDeps = {
+      ...base,
+      personas: { triage: all.get("triage"), writer: all.get("story-writer"), reviewer: all.get("story-reviewer"), ...(opts.explainer ? { explainer: all.get("explainer") } : {}) } as RefineDeps["personas"],
+    };
 
     const { request } = await submitRequest(db, { text: opts.text ?? "Customers want to cancel orders.", source: "test", workflow: "intake", repo: REPO, path: opts.path ?? "prd" }, FP);
     const id = request.id;
@@ -306,6 +311,93 @@ describe.skipIf(!url)("approved PRD to proposed issues (integration)", async () 
     await t.write(1, story("Two"), APPROVE);
     expect(await t.poll()).toBe(true);
     expect(t.github.issues.map((i) => i.title)).toEqual(["Cancelling orders", "One", "Two"]);
+  });
+
+  it("rewording a requirement changes the PRD, which is approved again; then only that requirement is written again", async () => {
+    const t = await setup({ explainer: true, epics: [epic("Cancelling", "R1"), epic("Reasons", "R2")] });
+    await t.write(0, ready(R1), story("One"), APPROVE);
+    await t.write(1, VAGUE, explained("see why an order was cancelled"));
+    const [done, child] = await t.children();
+    const NEW = "Customers can see the cancellation reason on the order page.";
+    await t.answerTo(child!.id, { action: "reword", replacements: [{ problem: 0, text: "see the cancellation reason on the order page" }] });
+    await t.write(1); // the worker applies the answer, and no agent runs
+
+    // Nothing is rewritten yet: the brief asks for the changed PRD to be approved.
+    expect((await t.children())[1]).toMatchObject({ status: "needs_human", body: R2, originalBody: null });
+    expect(await t.status()).toBe("needs_human");
+    const ask = await t.ask();
+    expect(ask).toMatchObject({ type: "prd_change", status: "open", context: { prdVersion: 2, rerun: [child!.id] } });
+    expect(ask.options.map((o) => o.key)).toEqual(["approve_prd", "reject"]);
+    const view = (await decisionView(db, ask.id))!;
+    expect(view.change).toEqual({ changes: [{ ref: "R2", before: R2, after: NEW }], editable: ["R2"], by: "alice" });
+    expect(view.prd).toMatchObject({ version: 2, approvedAt: null, changedByUserId: expect.any(String) });
+    const changed: Prd = { ...PRD, requirements: [{ id: "R1", text: R1 }, { id: "R2", text: NEW }] };
+    expect(view.prd!.content).toEqual(changed);
+    // The stories written so far still count, and the PRD in force is still the first.
+    expect((await briefStories(db, t.id)).map((i) => [i.requirement.text, i.stories.length])).toEqual([[R1, 1], [R2, 0]]);
+    expect((await briefView(db, t.id))!.inForce).toBe(true);
+
+    // The other requirements are fixed: their stories stand.
+    await expect(t.answerTo(t.id, { action: "approve_prd", prd: { ...changed, requirements: [...changed.requirements, { id: "R3", text: "Customers can undo it." }] } })).rejects.toThrow("cannot be added or removed");
+    await expect(t.answerTo(t.id, { action: "approve_prd", prd: { ...changed, requirements: [{ id: "R1", text: "Anyone can cancel." }, changed.requirements[1]!] } })).rejects.toThrow("R1 cannot be changed here");
+    await t.answerTo(t.id, { action: "approve_prd", prd: changed });
+    expect(await t.poll()).toBe(false);
+    expect(await t.status()).toBe("writing");
+    const versions = await db.select().from(schema.prds).where(eq(schema.prds.requestId, t.id)).orderBy(schema.prds.version);
+    expect(versions.map((v) => [v.version, v.approvedAt !== null, v.supersededAt !== null])).toEqual([[1, true, true], [2, true, false]]);
+
+    // Each request follows its requirement, in the epic it was grouped into. Only the reworded one starts again.
+    const items = await briefStories(db, t.id);
+    expect(items.map((i) => [i.requirement.text, i.request!.id, i.request!.status, i.stories.length])).toEqual([[R1, done!.id, "stories_ready", 1], [NEW, child!.id, "open", 0]]);
+    expect(items[1]!.request).toMatchObject({ body: NEW, originalBody: R2 });
+    expect((await briefEpics(db, t.id)).map((e) => [e.epic.title, e.items.map((i) => i.requirement!.ref)])).toEqual([["Cancelling", ["R1"]], ["Reasons", ["R2"]]]);
+    expect(t.planning).toHaveLength(1);
+    t.calls.length = 0;
+    await t.write(1, ready(NEW), story("Two"), APPROVE);
+    expect(t.calls.map((c) => c.persona)).toEqual(["triage", "story-writer", "story-reviewer"]);
+    expect(t.calls[0]!.prompt).toContain(NEW);
+    expect(await t.poll()).toBe(true);
+    expect(await t.status()).toBe("published");
+    expect(t.github.tree()).toEqual([[100, "Cancelling", [101]], [102, "Reasons", [103]]]);
+    expect(t.github.issues[2]!.body).toContain(`**R2** ${NEW}`);
+  });
+
+  it("two requirements reworded before the PRD is approved are one question, and the reworded one may still be edited", async () => {
+    const t = await setup({ explainer: true });
+    await t.write(0, VAGUE, explained("before it ships"));
+    await t.write(1, VAGUE, explained("see why an order was cancelled"));
+    const [one, two] = await t.children();
+    await t.answerTo(one!.id, { action: "reword", replacements: [{ problem: 0, text: "until it is packed" }] });
+    await t.write(0);
+    await t.answerTo(two!.id, { action: "reword", replacements: [{ problem: 0, text: "see the cancellation reason" }] });
+    await t.write(1);
+    const asks = await db.select().from(schema.decisionRequests).where(eq(schema.decisionRequests.requestId, t.id)).orderBy(schema.decisionRequests.createdAt);
+    expect(asks.filter((a) => a.type === "prd_change").map((a) => a.status)).toEqual(["withdrawn", "open"]);
+    const view = (await decisionView(db, asks.at(-1)!.id))!;
+    expect(view.change).toMatchObject({ changes: [{ ref: "R1", after: "Customers can cancel an order until it is packed." }, { ref: "R2", after: "Customers can see the cancellation reason." }], editable: ["R1", "R2"] });
+    expect(view.prd!.version).toBe(3);
+    // The person changes their mind about R1 on the approval page: the edit becomes the approved version.
+    const final: Prd = { ...PRD, requirements: [{ id: "R1", text: R1 }, { id: "R2", text: "Customers can see the cancellation reason." }] };
+    await t.answerTo(t.id, { action: "approve_prd", prd: final });
+    await t.poll();
+    expect(await t.status()).toBe("writing");
+    const items = await briefStories(db, t.id);
+    expect(items.map((i) => [i.requirement.text, i.request!.status, i.request!.originalBody])).toEqual([[R1, "open", null], ["Customers can see the cancellation reason.", "open", R2]]);
+    // Both are written again, each from the approved wording.
+    await t.write(0, ready(R1), story("One"), APPROVE);
+    await t.write(1, ready("x"), story("Two"), APPROVE);
+    expect(await t.poll()).toBe(true);
+    expect(t.github.issues.map((i) => i.title)).toEqual(["Cancelling orders", "One", "Two"]);
+  });
+
+  it("epic path: rewording the brief's one request changes that request alone, and needs no approval", async () => {
+    const t = await setup({ path: "epic", text: "Make cancelling better.", explainer: true });
+    await t.write(0, VAGUE, explained("better"));
+    await t.answerTo((await t.children())[0]!.id, { action: "reword", replacements: [{ problem: 0, text: "possible from the order page" }] });
+    await t.write(0, ready("Cancel from the order page."), story("Cancel on the page"), APPROVE);
+    expect((await t.children())[0]).toMatchObject({ status: "stories_ready", body: "Make cancelling possible from the order page.", originalBody: "Make cancelling better." });
+    expect(await t.poll()).toBe(true);
+    expect(await t.status()).toBe("published");
   });
 
   it("G2: a requirement without a story stops publishing until a person says to publish without it", async () => {

@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useEffect, useRef, useState } from "react";
-import type { Prd } from "@hephaestus/core";
+import type { Prd, RequirementChange } from "@hephaestus/core";
 import { decideAction, type DecideState } from "../../actions";
 import { Icon } from "../../ui/icons";
 import { Callout } from "../../ui/parts";
@@ -12,7 +12,18 @@ const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boo
  * The PRD, editable. Approving signs exactly what is in the form, so an edit needs no separate save.
  * Requirements are numbered by their position: R1, R2, ...
  */
-export function PrdForm(props: { decisionId: string; briefId: string; prd: Prd }) {
+export function PrdForm(props: {
+  decisionId: string;
+  briefId: string;
+  prd: Prd;
+  /**
+   * Set for a PRD that changed after stories were started from it: what changed, and the requirements that
+   * may still be edited. The others are shown but cannot be changed, added to or removed, because their stories stand.
+   */
+  change?: { changes: RequirementChange[]; editable: string[]; by: string | null } | null;
+}) {
+  const change = props.change;
+  const locked = (i: number) => change != null && !change.editable.includes(`R${i + 1}`);
   const [state, action, pending] = useActionState<DecideState, FormData>(decideAction, {});
   const [title, setTitle] = useState(props.prd.title);
   const [problem, setProblem] = useState(props.prd.problem);
@@ -41,10 +52,37 @@ export function PrdForm(props: { decisionId: string; briefId: string; prd: Prd }
 
   return (
     <>
+      {change && (
+        <section className="section">
+          <div className="section-header">
+            <h2 className="section-title">What changed{change.by ? `, reworded by ${change.by}` : ""}</h2>
+            <p className="section-desc">Compared with the PRD you approved before. Nothing else in it is different.</p>
+          </div>
+          {change.changes.length === 0 ? (
+            <Callout kind="info" live={false}>The wording is the same as before.</Callout>
+          ) : (
+            <div className="field-list">
+              {change.changes.map((c) => (
+                <div className="field-group" key={c.ref}>
+                  <div className="field-group-header"><h3 className="field-group-title"><span className="ref">{c.ref}</span></h3></div>
+                  <dl className="field-group-body change">
+                    <div><dt>Before</dt><dd><del className="hl-old">{c.before}</del></dd></div>
+                    <div><dt>Now</dt><dd><ins className="hl-new">{c.after}</ins></dd></div>
+                  </dl>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
       <section className="section">
         <div className="section-header">
-          <h2 className="section-title">The PRD</h2>
-          <p className="section-desc">Edit anything that is wrong. Each requirement becomes its own stories, so it must make sense read alone.</p>
+          <h2 className="section-title">{change ? "The changed PRD" : "The PRD"}</h2>
+          <p className="section-desc">
+            {change
+              ? `You can still edit ${change.editable.join(", ") || "the reworded requirement"}. The other requirements are fixed, because their stories are already written or being written.`
+              : "Edit anything that is wrong. Each requirement becomes its own stories, so it must make sense read alone."}
+          </p>
         </div>
         <form action={action} className="form" data-guard>
           <FormError error={state.error} />
@@ -68,14 +106,15 @@ export function PrdForm(props: { decisionId: string; briefId: string; prd: Prd }
 
           <div className="field">
             <span className="label" id="reqs-label">Requirements</span>
-            <p className="help">Numbered by position. Removing one renumbers those after it.</p>
+            {!change && <p className="help">Numbered by position. Removing one renumbers those after it.</p>}
             <div className="field-list" role="group" aria-labelledby="reqs-label" ref={list}>
               {requirements.map((text, i) => (
                 <fieldset className="field-group" key={i}>
                   <legend><span className="sr-only">Requirement R{i + 1}</span></legend>
                   <div className="field-group-header">
                     <span className="field-group-title"><span className="ref">R{i + 1}</span></span>
-                    {requirements.length > 1 && (
+                    {locked(i) && <span className="help">Cannot be changed here</span>}
+                    {!change && requirements.length > 1 && (
                       <button
                         type="button" className="btn btn-ghost btn-sm"
                         onClick={() => {
@@ -89,21 +128,23 @@ export function PrdForm(props: { decisionId: string; briefId: string; prd: Prd }
                   </div>
                   <div className="field-group-body is-flush">
                     <textarea
-                      className="textarea" rows={4} required maxLength={1000} aria-label={`Requirement R${i + 1}`} value={text}
+                      className="textarea" rows={4} required maxLength={1000} aria-label={`Requirement R${i + 1}`} value={text} readOnly={locked(i)}
                       onChange={(e) => setRequirements(requirements.map((r, j) => (j === i ? e.target.value : r)))}
                     />
                   </div>
                 </fieldset>
               ))}
-              <button
-                type="button" className="btn btn-sm field-list-add"
-                onClick={() => {
-                  setRequirements([...requirements, ""]);
-                  setFocus(requirements.length);
-                }}
-              >
-                <Icon name="plus" />Add a requirement
-              </button>
+              {!change && (
+                <button
+                  type="button" className="btn btn-sm field-list-add"
+                  onClick={() => {
+                    setRequirements([...requirements, ""]);
+                    setFocus(requirements.length);
+                  }}
+                >
+                  <Icon name="plus" />Add a requirement
+                </button>
+              )}
             </div>
           </div>
 
@@ -127,8 +168,12 @@ export function PrdForm(props: { decisionId: string; briefId: string; prd: Prd }
           )}
 
           <div className="form-actions is-sticky">
-            <button type="submit" className="btn btn-primary" disabled={pending} aria-busy={pending}>Approve this PRD</button>
-            <p className="help">Approving records you as the approver of exactly the text above.</p>
+            <button type="submit" className="btn btn-primary" disabled={pending} aria-busy={pending}>{change ? "Approve the changed PRD" : "Approve this PRD"}</button>
+            <p className="help">
+              {change
+                ? `Approving records you as the approver of exactly the text above. Only ${change.editable.join(", ") || "the reworded requirement"} is then written again.`
+                : "Approving records you as the approver of exactly the text above."}
+            </p>
           </div>
         </form>
       </section>

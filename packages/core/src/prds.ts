@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import type { Db } from "./db/client.js";
 import { decisionRequests, epics as epicsTable, operations, prds, requests, users, workflowRuns, type PrdVersion, type Request } from "./db/schema.js";
 import { briefEpics, briefStories } from "./delivery.js";
@@ -28,6 +28,12 @@ export const renderAnswers = (answers: Answer[]): string => answers.map((a) => `
 /** The newest version of a request's PRD, or undefined before the first draft. */
 export async function latestPrd(db: Pick<Db, "select">, requestId: string): Promise<PrdVersion | undefined> {
   const [row] = await db.select().from(prds).where(eq(prds.requestId, requestId)).orderBy(desc(prds.version)).limit(1);
+  return row;
+}
+
+/** The PRD in force: approved, and not replaced by a later approved version. Undefined until one is approved. */
+export async function currentPrd(db: Pick<Db, "select">, requestId: string): Promise<PrdVersion | undefined> {
+  const [row] = await db.select().from(prds).where(and(eq(prds.requestId, requestId), isNotNull(prds.approvedAt), isNull(prds.supersededAt))).limit(1);
   return row;
 }
 
@@ -60,6 +66,8 @@ export async function briefView(db: Db, requestId: string) {
   return {
     request,
     prd: prd ?? null,
+    /** A PRD is in force: approved, with stories written from it. The newest version can be a change to it that still waits for approval. */
+    inForce: (await currentPrd(db, requestId)) !== undefined,
     approver: approver ?? null,
     /** Each requirement of the approved PRD, with its story request and stories. Empty until approval. */
     requirements: stories,

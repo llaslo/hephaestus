@@ -29,6 +29,12 @@ const GUIDES: Record<string, Guide> = {
     todo: "Read it, change anything that is wrong, and approve it. Stories are written from the version you approve.",
     action: "Review and approve the PRD",
   },
+  prd_change: {
+    label: "The PRD changed",
+    happened: "You reworded a requirement of a PRD that was already approved. Stories are written from the PRD, so the change waits for your approval before anything is written again.",
+    todo: "Check the change. You can still edit the reworded requirement, even back to what it was. Once you approve, only that requirement's stories are written again.",
+    action: "Approve the changed PRD",
+  },
   prd_draft_cap: {
     label: "The PRD still has problems",
     happened: "The PRD was rewritten several times and the check found problems every time. They are listed beside the PRD.",
@@ -80,7 +86,7 @@ const GUIDES: Record<string, Guide> = {
   open_questions: {
     label: "Details are missing",
     happened: "The stories are written, but they mark some details as TBD because the request did not give them.",
-    todo: "Fill in the TBD details in the stories below, or approve the stories as they are.",
+    todo: "Give the missing details below. You can add them to the request, or fill them into the stories yourself.",
     action: "Fill in the details",
   },
   draft_cap: {

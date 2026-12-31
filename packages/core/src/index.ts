@@ -21,6 +21,7 @@ export * from "./requests.js";
 export * from "./prds.js";
 export * from "./delivery.js";
 export * from "./auth.js";
+export * from "./rewording.js";
 export * from "./decisions.js";
 export * from "./config.js";
 export * from "./db/client.js";

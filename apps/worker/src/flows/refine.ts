@@ -82,8 +82,8 @@ class Halt extends Error {
 export async function runRefine(deps: RefineDeps, requestId: string): Promise<void> {
   const { db, log } = deps;
   const seenAt = new Date();
-  const [request] = await db.select().from(schema.requests).where(eq(schema.requests.id, requestId));
-  if (!request || request.status !== "open" || request.workflow !== "refine") return;
+  const [first] = await db.select().from(schema.requests).where(eq(schema.requests.id, requestId));
+  if (!first || first.status !== "open" || first.workflow !== "refine") return;
   // A person's answer becomes a fresh queued run, which the claim below picks up.
   const applied = await applyDecision(db, requestId, deps.config.HEPH_APPROVAL_KEY, deps.config.HEPH_ALLOWED_GITHUB_USERS);
   if (applied === "refused") {
@@ -91,6 +91,9 @@ export async function runRefine(deps: RefineDeps, requestId: string): Promise<vo
     return;
   }
   if (applied === "applied") log("decision applied", { storyRef: `request:${requestId}` });
+  // An answer can reword the request, or leave it waiting for its PRD to be approved again.
+  const [request] = applied === "applied" ? await db.select().from(schema.requests).where(eq(schema.requests.id, requestId)) : [first];
+  if (!request || request.status !== "open") return;
   const run = await claimRun(db, { requestId, workflow: "refine", stage: "triage", seenAt });
   if (!run) return;
   const ref = `request:${requestId}`;
@@ -286,6 +289,8 @@ async function askPerson(deps: RefineDeps, request: Request, run: ClaimedRun, ch
         context: { lastFindings: stop.findings, role, features, featureIndex: stop.feature?.index, draftId: stop.feature?.draftId, ...(explanation ? { explanation } : {}) },
         options: [
           ...(OPERATIONAL_STOPS.has(stop.type) ? [{ key: "continue", label: "Continue from where it stopped" }] : []),
+          // Rewording changes the request's own text, so it is offered only when that is the text the problems were found in.
+          ...(explanation && explanation.text === request.body ? [{ key: "reword", label: "Reword what stopped the work" }] : []),
           { key: "proceed", label: "Correct the features or stories, then continue" },
           { key: "reject", label: "Reject the request" },
         ],
