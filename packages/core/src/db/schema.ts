@@ -131,6 +131,8 @@ export const requests = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     body: text("body").notNull(),
+    /** The text as first written, once a person has reworded it. Null while the body is still that text. */
+    originalBody: text("original_body"),
     source: text("source").notNull(), // e.g. "cli"
     workflow: text("workflow").$type<RequestWorkflow>().notNull().default("refine"),
     /** Who submitted it, when that was a signed-in person. */
@@ -314,11 +316,16 @@ export const prds = pgTable(
     approvedByUserId: uuid("approved_by_user_id").references(() => users.id),
     /** The signed decision that approved it. */
     approvalDecisionId: uuid("approval_decision_id").references((): AnyPgColumn => decisionRequests.id),
+    /** Set on a version made by a person rewording a requirement of the approved PRD: who reworded it. */
+    changedByUserId: uuid("changed_by_user_id").references(() => users.id),
+    /** Set on an approved version when a later version was approved in its place. Its requirements no longer count. */
+    supersededAt: timestamp("superseded_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("prds_version_uq").on(t.requestId, t.version),
-    uniqueIndex("prds_one_approved_uq").on(t.requestId).where(sql`approved_at is not null`),
+    // One PRD is in force at a time. Earlier approved versions are kept, marked as superseded.
+    uniqueIndex("prds_one_approved_uq").on(t.requestId).where(sql`approved_at is not null and superseded_at is null`),
   ],
 );
 

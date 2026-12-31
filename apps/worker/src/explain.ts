@@ -1,4 +1,4 @@
-import { ClaimLostError, updateRun, type ClaimedRun, type Explanation, type GateVerdict, type Persona } from "@hephaestus/core";
+import { ClaimLostError, updateRun, type ClaimedRun, type Explained, type GateVerdict, type Persona } from "@hephaestus/core";
 import { runStep, type FlowDeps } from "./step.js";
 
 /** The stops that are about what the person wrote. The others (a failing service, a budget, a fault of ours) have nothing to point at. */
@@ -6,10 +6,7 @@ export const EXPLAINED = new Set(["vague", "conflict", "security", "out-of-scope
 
 export type Explainer = Persona & { output: "explanation" };
 
-/** An explanation, with the text its quotes were taken from: a page highlights them in exactly that text. */
-export interface Explained extends Explanation {
-  text: string;
-}
+export type { Explained };
 
 /** Kept in the run's checkpoint, so a worker that dies after the explainer answered does not pay for it again. */
 export interface ExplainedStop {

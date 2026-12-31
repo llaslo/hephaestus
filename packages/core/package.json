@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./rewording": {
+      "types": "./dist/rewording.d.ts",
+      "default": "./dist/rewording.js"
     }
   },
   "scripts": {

@@ -4,6 +4,8 @@ import { expect, it } from "vitest";
 import { briefSteps, type Progress } from "../app/briefs/[id]/steps";
 import { StoryBody } from "../app/stories/story-body";
 import { ago, guide } from "../app/decisions/guide";
+import { kind } from "../app/decisions/labels";
+import { Marked } from "../app/decisions/[id]/marked";
 import { RequestStatus, stateOf } from "../app/ui/status";
 
 const base: Progress = { path: "prd", status: "open", submitted: "2026-12-30 14:02", prd: null, approver: null, ask: null, approvalPending: false, epics: 0, requirements: [], stories: 0 };
@@ -139,4 +141,29 @@ it("says how long a question has waited in the largest unit that fits", () => {
   expect(ago(before(59 * 60_000), now)).toBe("59 minutes");
   expect(ago(before(3 * 3600_000), now)).toBe("3 hours");
   expect(ago(before(49 * 3600_000), now)).toBe("2 days");
+});
+
+it("marks the person's own words with the number of the problem they belong to, and leaves the rest as written", () => {
+  const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const html = renderToStaticMarkup(<Marked text={"Make it fast\nand easy."} quotes={["fast", "", "easy"]} anchor="problem-" changed={[false, false, true]} />);
+  expect(text(html)).toBe("Make it 1 Marked, number 1: fast and 3 Marked, number 3: easy .");
+  expect(html).toContain('<a class="hl" href="#problem-1">');
+  expect(html).toContain('<a class="hl" href="#problem-3" data-changed="true">');
+  // Text is never read as markup.
+  expect(renderToStaticMarkup(<Marked text={"<b>bold</b>"} quotes={["bold"]} anchor="p" />)).toContain("&lt;b&gt;");
+});
+
+it("names every kind of problem and the changed PRD in plain words", () => {
+  for (const k of ["unmeasurable", "vague", "conflict", "no_actor", "missing_detail", "not_a_feature", "security"]) expect(kind(k)).not.toContain("_");
+  expect(guide("prd_change").action).toBe("Approve the changed PRD");
+});
+
+it("a changed PRD waits for approval while the other requirements' stories carry on", () => {
+  const steps = briefSteps({
+    path: "prd", status: "needs_human", submitted: "2026-01-01 10:00", prd: { version: 2, approved: true, audited: false }, approver: null, ask: "prd_change",
+    approvalPending: false, epics: 1, requirements: [{ status: "stories_ready", waiting: false }, { status: "needs_human", waiting: false }], stories: 1,
+  });
+  expect(steps.map((s) => [s.label, s.state])).toEqual([
+    ["Brief submitted", "done"], ["Path chosen", "done"], ["PRD drafted", "done"], ["PRD approved", "waiting"], ["Stories written", "current"], ["Published", "upcoming"],
+  ]);
 });
