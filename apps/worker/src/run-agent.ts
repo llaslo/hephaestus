@@ -18,6 +18,7 @@ import {
   leakGate,
   loadConfig,
   loadPersonas,
+  promptVariables,
   redact,
   route,
   schema,
@@ -46,6 +47,9 @@ for (const pair of pairs) {
   input[pair.slice(0, at)] = clean.text;
   secrets.push(...clean.secrets);
 }
+
+// Run by hand, an agent has no project: its background is empty unless one is given as context=@file.
+if (promptVariables(persona.promptTemplate).includes("context")) input.context ??= "";
 
 const config = loadConfig();
 const db = createDb(config.DATABASE_URL);

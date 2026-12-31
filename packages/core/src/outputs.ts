@@ -25,6 +25,8 @@ export type OutputKind = "json_block" | "bare_json" | "markdown";
 export interface OutputOptions {
   /** For stories: the role triage found, which the story must use. */
   role?: string;
+  /** For stories: the names of the project's sources. A mark may name only these; none when left out. */
+  sources?: string[];
   /** For intake: false once the analyst's questions have been answered. */
   mayAsk?: boolean;
   /** For epics: what the plan was made from. Required. */
@@ -43,8 +45,8 @@ export const OUTPUTS: { [K in OutputName]: OutputSpec<OutputTypes[K]> } = {
   triage: { kind: "bare_json", check: triageContract },
   story: {
     kind: "markdown",
-    check(text, { role }) {
-      const verdict = storyGate(text, { role });
+    check(text, { role, sources }) {
+      const verdict = storyGate(text, { role, sources: sources ?? [] });
       return verdict.passed ? { verdict, value: text } : { verdict, value: null };
     },
   },

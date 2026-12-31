@@ -40,9 +40,9 @@ describe.skipIf(!url)("running one operation (integration)", async () => {
   }
 
   it.each([
-    ["triage", { request: "REQ" }, '{"decision":"needs-human","human_reason":"vague","reason":"r"}'],
-    ["story-writer", { request: "REQ", findings: "" }, STORY],
-    ["story-reviewer", { request: "REQ", story: STORY }, '{"verdict":"approve","findings":[]}'],
+    ["triage", { request: "REQ", context: "" }, '{"decision":"needs-human","human_reason":"vague","reason":"r"}'],
+    ["story-writer", { request: "REQ", findings: "", context: "" }, STORY],
+    ["story-reviewer", { request: "REQ", story: STORY, context: "" }, '{"verdict":"approve","findings":[]}'],
   ])("%s writes a complete ledger row", async (name, input, output) => {
     const { outcome, row, task, persona } = await run(name, input, output);
     expect(outcome.kind).toBe("passed");
@@ -57,7 +57,7 @@ describe.skipIf(!url)("running one operation (integration)", async () => {
   });
 
   it("gates on leaks, shape, role and the caller's own check, and still records the cost", async () => {
-    const input = { request: "REQ", findings: "" };
+    const input = { request: "REQ", findings: "", context: "" };
     const cases = [
       await run("story-writer", input, `${STORY}\nhunter2`),
       await run("story-writer", input, "not a story"),

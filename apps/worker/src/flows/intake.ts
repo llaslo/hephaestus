@@ -10,6 +10,7 @@ import {
   latestPrd,
   OPERATIONAL_STOPS,
   pauseRun,
+  projectContext,
   prdHash,
   publishConfirmed,
   publishPlan,
@@ -164,6 +165,8 @@ async function intake(deps: IntakeDeps, request: Request, run: ClaimedRun, check
   const { db, personas } = deps;
   const common = { run, repo: request.repo, storyRef: ref, leakCheck: requestLeakCheck(request, deps.config.HEPH_FINGERPRINT_KEY) };
   const answers = renderAnswers(checkpoint.answers ?? []);
+  // Background for every agent. It is never part of the brief.
+  const context = (await projectContext(db, request.projectId)).block;
 
   if (!request.path) {
     if (!checkpoint.sizing) {
@@ -173,7 +176,7 @@ async function intake(deps: IntakeDeps, request: Request, run: ClaimedRun, check
           step: "size",
           persona: personas.sizer,
           description: "size: suggest the path",
-          input: () => ({ brief: request.body }),
+          input: () => ({ brief: request.body, context }),
           record: async (tx, { operationId }, sizing) => {
             checkpoint.sizing = { ...sizing, operationId };
             await updateRun(tx, run, { stage: "path", checkpoint });
@@ -189,7 +192,7 @@ async function intake(deps: IntakeDeps, request: Request, run: ClaimedRun, check
     const prd = request.path === "epic" ? undefined : await latestPrd(db, request.id);
     if (request.path === "epic" || prd?.approvedAt) {
       const [planned] = await db.select({ id: schema.epics.id }).from(schema.epics).where(eq(schema.epics.requestId, request.id)).limit(1);
-      if (!planned) await planEpics(deps, request, run, common, prd ?? null);
+      if (!planned) await planEpics(deps, request, run, common, prd ?? null, context);
       const [started] = await db.select({ id: schema.requests.id }).from(schema.requests).where(eq(schema.requests.parentRequestId, request.id)).limit(1);
       if (started) return publish(deps, request, run, prd ?? null);
       // Each requirement, or the brief itself when it has no PRD, goes to the story workflow as a request
@@ -218,6 +221,7 @@ async function intake(deps: IntakeDeps, request: Request, run: ClaimedRun, check
           input: () => ({
             brief: answers ? `${request.body}\n\nAnswers to clarifying questions:\n${answers}` : request.body,
             prd: prdJson(prd.content),
+            context,
           }),
           record: async (tx, { operationId }, audit) => {
             await updateRun(tx, run); // never record for a run we no longer own
@@ -243,7 +247,7 @@ async function intake(deps: IntakeDeps, request: Request, run: ClaimedRun, check
         description: `intake: PRD draft ${version}`,
         // One round of questions, and only before the first draft.
         outputOptions: { mayAsk: !prd && !checkpoint.answers },
-        input: (feedback) => ({ brief: request.body, answers, findings: findingsFor(prd, [...findings, ...feedback.map((f) => `format: ${f}`)]) }),
+        input: (feedback) => ({ brief: request.body, answers, findings: findingsFor(prd, [...findings, ...feedback.map((f) => `format: ${f}`)]), context }),
         record: async (tx, { operationId }, result) => {
           if (result.action === "ask") {
             checkpoint.questions = result.questions;
@@ -278,6 +282,7 @@ async function planEpics(
   run: ClaimedRun,
   common: Pick<StepRequest<"epics">, "run" | "repo" | "storyRef" | "leakCheck">,
   prd: PrdVersion | null,
+  context: string,
 ): Promise<void> {
   passed(
     await runStep(deps, {
@@ -287,7 +292,7 @@ async function planEpics(
       description: "plan: epics",
       outputOptions: { epicSource: prd ? { path: "prd", requirements: prd.content.requirements.map((r) => r.id) } : { path: "epic" } },
       // As evaluated: exactly one of the PRD and the brief is given, and the other is empty.
-      input: (feedback) => ({ prd: prd ? prdJson(prd.content) : "", brief: prd ? "" : request.body, findings: feedback.map((f) => `- ${f}`).join("\n") }),
+      input: (feedback) => ({ prd: prd ? prdJson(prd.content) : "", brief: prd ? "" : request.body, findings: feedback.map((f) => `- ${f}`).join("\n"), context }),
       // The epics and each requirement's epic are recorded together, or not at all.
       record: async (tx, { operationId }, plan) => {
         await updateRun(tx, run, { stage: "epics" });

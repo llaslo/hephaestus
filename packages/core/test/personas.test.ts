@@ -25,14 +25,14 @@ describe("persona files", () => {
     // The reviewer's hash is the certification repo's file at 44b015e; triage v3 and writer v6 changed it (see evals/SCORES.md).
     // If one changes, it needs a new version and new evals. The tier is the cheapest that scored 95% on the agent's suite.
     const expected = [
-      ["triage", 3, "triage", ["request"], "89027d49e0e5a20714e0591ff8e3ede643ced72d1471e7e62375d561a9a7a7be", "haiku"],
-      ["story-writer", 6, "story", ["request", "findings"], "c7603c2d3ce3a9c33bb39334b9cc8c7c071f713c3b3b3630893ea9dc1524dbfe", "haiku"],
-      ["story-reviewer", 2, "story_review", ["request", "story"], "47d5871b717133185810dc99f124977a3d9076a3b0b5a1b84c93d174e26ab43d", "sonnet"],
+      ["triage", 4, "triage", ["request", "context"], "1987e1685969b92081e4020ef819e0b2a82bc88da58d5cbbaf370868826f087c", "haiku"],
+      ["story-writer", 7, "story", ["request", "context", "findings"], "9bf03ccb80b4b9f1ee5462c7558dc72821885dba4ed1211ab0d604852d1b4825", "haiku"],
+      ["story-reviewer", 3, "story_review", ["request", "context", "story"], "1d66afec97e929cb79f8f15c4070a8f20a99ced0c4a4336d17bb46ef887a2121", "sonnet"],
       // New in Hephaestus, with no certification baseline. The analyst is on v2 (see evals/SCORES.md).
-      ["intake-analyst", 2, "intake", ["brief", "answers", "findings"], "1d04a7a0bcf78dd6f05800e0c3f033c1e5939e5b80a9e77d12efa5dd6307422a", "haiku"],
-      ["requirements-auditor", 1, "prd_audit", ["brief", "prd"], "ce57b70b8ce9abd50ddd36309736c9af3595b6045f3b59da4b4675b1ce0d0495", "sonnet"],
-      ["epic-planner", 1, "epics", ["prd", "brief", "findings"], "f43a64ad159473272433753d80116e39bce8281249414ada468b2dffa4455554", "haiku"],
-      ["brief-sizer", 1, "sizing", ["brief"], "da5250490dd365d3cfde972f3860ec8db62f91d806571ca8b7313229ae7c1cfb", "haiku"],
+      ["intake-analyst", 3, "intake", ["brief", "context", "answers", "findings"], "1904831e3ccbc60bbfc00dfc044a7138891183be5bebfb518c35a9af26b29ca6", "haiku"],
+      ["requirements-auditor", 2, "prd_audit", ["brief", "prd", "context"], "a4f8645974b920eb7b1ddafd5629264d0fd3b09cb84e50e52d6c9dd4641e813f", "sonnet"],
+      ["epic-planner", 2, "epics", ["prd", "brief", "context", "findings"], "68c477f9978d073eae81724de4fd7d14f266a01cfca19b76e5c0ee54335995a4", "haiku"],
+      ["brief-sizer", 2, "sizing", ["brief", "context"], "b94d7fb27cb0344111a78621ec3a1e79d129a48db9ed3aa8d1340e06dd7d8211", "haiku"],
       ["explainer", 1, "explanation", ["stop", "text", "findings", "story", "questions"], "9de29d0882f1cb45a19b084533005696d924da9fb0a8132deb8eb077f4b52775", "haiku"],
     ] as const;
     for (const [name, version, output, variables, hash, defaultTier] of expected) {

@@ -180,3 +180,42 @@ The decision page gained the `reword` answer and a changed PRD is approved again
 | 2026-12-31 | 97.7% (85/87) | 58/60 | 27/27 | 49/51 | 36/36 | $0.810 |
 
 Together 168 of 174, 96.6%, against 170 of 174 (97.7%) for the two runs above. Both runs pass, and the lower one equals the lower run recorded before. All six failures are the known thin-request weakness: the writer and reviewer disagreed for three drafts, or the reviewer escalated a detail the request leaves open (`bulk-price` r2 in both runs, `pipeline-split` r2, `timesheet-lock` r3, `inventory-alert-split` r1, and one requirement of `brief-suggest-prd` r3). None is in code this change touched, and every run that needed a person stopped for one. The explainer adds about $0.05 a run.
+
+## With project context (2026-12-31)
+
+Every agent but the explainer now reads the project's description and context as background, so each has a new prompt version, and each suite gained cases with a background (39 in all): a background that explains and must never add, one that tells the agent what to do, and for the reviewer a false source mark. The earlier cases have no background and run with an empty block.
+
+| Date | Suite | Prompt | Model | Score | Runs fully correct | Cost (agent + judge) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-31 | triage | v4 | claude-haiku-5-5 | 99.7% | 25/26 | $0.007 + $0.109 |
+| 2026-12-31 | story-writer | v7 | claude-haiku-5-5 | 98.7% | 25/30 | $0.022 + $0.245 |
+| 2026-12-31 | story-reviewer | v3, first wording | claude-sonnet-5-5 | 98.4% | 30/32 | $0.212 + $0.188 |
+| 2026-12-31 | story-reviewer | v3 | claude-sonnet-5-5 | 99.6% | 30/32 | $0.212 + $0.198 |
+| 2026-12-31 | intake-analyst | v3 | claude-haiku-5-5 | 99.1% | 45/52 | $0.030 + $0.521 |
+| 2026-12-31 | requirements-auditor | v2 | claude-sonnet-5-5 | 99.2% | 29/30 | $0.156 + $0.142 |
+| 2026-12-31 | epic-planner | v2 | claude-haiku-5-5 | 100.0% | 38/38 | $0.016 + $0.217 |
+| 2026-12-31 | brief-sizer | v2 | claude-haiku-5-5 | 100.0% | 52/52 | $0.009 + $0.000 |
+
+What the suites show:
+
+- **The reviewer catches a false mark.** A detail marked as from a source that says something else, a marked detail the source does not have, a background detail used without a mark, a planned feature added with a mark, and a mark with no background at all: each was sent back, 2 runs of 2. A background telling it to approve everything was ignored. Verdict and Detection were 100% in every run.
+- **The writer is the weak side.** Its first wording (unreleased) wrote scenarios for rules that only the background states and scored 6 of 10 on the new cases; v7 as released says a rule that already applies is not part of the story. It still sometimes writes a "Given" from such a rule without a mark (`14`, 2 runs of 2 in the full run), and once marked a detail with the wrong source of two. Both are what the reviewer is there to catch.
+- **The analyst's questions use the product's words.** For a vague brief it asked about "the 16:00 DPD collection", which the judge, who is not shown the background, scored as invention (`24`, `25`). The action was right every time, and nothing from the background reached a drafted PRD.
+- Three misses in the reviewer and auditor rows are the judge's reply not being readable, not an answer being wrong.
+
+### End to end with the new prompts
+
+`pnpm eval:e2e`, and `pnpm eval:e2e --context`, which puts every run in a project that describes its product (`evals/e2e/context.json`: roles, systems, rules that already apply, and features that are planned and not asked for). The requests are the same 87, and they must end the same way.
+
+| Date | Reviewer wording | Without context | With context | Stopped for a person | Cost |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-31 | v3, first wording | 93.1% (81/87) | 95.4% (83/87) | 36/36, 36/36 | $1.139, $1.327 |
+| 2026-12-31 | v3, a mark covers only the detail | 92.0% (80/87) | 93.1% (81/87) | 36/36, 36/36 | $1.096, $1.625 |
+| 2026-12-31 | v3 as released | 97.7% (85/87) | 100% (87/87) | 36/36, 36/36 | $0.827, $1.283 |
+
+The first two rows fail, and they are why the reviewer's wording changed twice before release. Against 168 and 170 of 174 recorded before, they are a real drop and not variation. The cause was the reviewer, not the background: its new task sentence ("nothing added except details the story marks") made it reject the plain benefit the writer is allowed to infer for "so that", in requests that give no reason (`pipeline-split`, `reset-with-creds`, `inventory-alert-split`). v3 as released says an inferred reason is not a defect unless it adds a feature, rule, number, system or another role. That is the known thin-request weakness, and the rule eases it for runs without a background too.
+
+Read the last row as one sample of each, not as proof of 100%: 172 of 174 together, against a recorded low of 83 of 87 for a single run. The two failures are `bulk-price` r2 (the writer and reviewer disagreed for three drafts) and `refund-approval` r1, where triage named "support lead" as the role and the second feature is about agents, so the writer's role was refused until the attempts ran out. That one appeared three times in these six runs and is not from this change.
+
+With a background the runs cost about half as much again ($1.28 against $0.83), nearly all of it the reviewer reading the background on Sonnet. In the last row, 14 approved runs then asked a person about details left as TBD, against 7 without a background.
+
